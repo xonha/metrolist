@@ -145,7 +145,6 @@ import com.metrolist.desktop.utils.DesktopStartup
 import com.metrolist.desktop.utils.DesktopUrlHandler
 import com.metrolist.desktop.utils.MatugenColors
 import com.metrolist.desktop.utils.NativeMemoryTrimmer
-import com.metrolist.desktop.utils.STOP_OMARCHY_URL
 import com.metrolist.desktop.utils.SentryManager
 import com.metrolist.desktop.utils.SkiaCacheCleaner
 import com.metrolist.desktop.utils.SystemMediaManager
@@ -158,8 +157,6 @@ import com.metrolist.desktop.utils.configureDesktopJvmErrorFile
 import com.metrolist.desktop.utils.configureLinuxWebKitRenderer
 import com.metrolist.desktop.utils.desktopRenderApiOverride
 import com.metrolist.desktop.utils.isDesktopPlatformSupported
-import com.metrolist.desktop.utils.isOmarchy
-import com.metrolist.desktop.utils.openStopOmarchy
 import com.metrolist.desktop.window.DesktopContentVisibility
 import com.metrolist.desktop.window.DesktopWindow
 import com.metrolist.desktop.window.DesktopWindowScope
@@ -936,30 +933,6 @@ private fun exitWithStartupMessage(message: String): Nothing {
     exitProcess(1)
 }
 
-private fun exitOnOmarchy(): Nothing {
-    val message = runBlocking { getString(Res.string.desktop_omarchy_unsupported) }
-    System.err.println("$message $STOP_OMARCHY_URL")
-    if (!GraphicsEnvironment.isHeadless()) {
-        runCatching {
-            val learnMore = runBlocking { getString(Res.string.learn_more) }
-            val choice =
-                JOptionPane.showOptionDialog(
-                    null,
-                    message,
-                    runBlocking { getString(Res.string.app_name) },
-                    JOptionPane.DEFAULT_OPTION,
-                    JOptionPane.ERROR_MESSAGE,
-                    null,
-                    arrayOf(learnMore, runBlocking { getString(Res.string.close) }),
-                    learnMore,
-                )
-            if (choice == 0) openStopOmarchy()
-        }
-    }
-    DesktopSingleInstance.release()
-    exitProcess(1)
-}
-
 private fun iconGradient(
     iconColor: Color,
     start: Offset,
@@ -1005,7 +978,6 @@ private fun DrawScope.drawIconForeground(
 }
 
 private fun runDesktopApp(args: Array<String>) {
-    if (OsUtil.isLinux && isOmarchy()) exitOnOmarchy()
     if (!isDesktopPlatformSupported()) {
         exitWithStartupMessage(runBlocking { getString(Res.string.desktop_platform_unsupported) })
     }
