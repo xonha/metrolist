@@ -192,9 +192,16 @@ internal fun PlayerBottomButtonsSetting(platform: SettingsPlatform) {
     val settings = Settings.shared
     val configuration = settings.playerBottomButtons
     val haptics = rememberMetrolistHaptics()
-    val order = configuration.order.filter { it != PlayerBottomButton.CAST || platform == SettingsPlatform.ANDROID }
+    val order =
+        configuration.order.filter { button ->
+            when (button) {
+                PlayerBottomButton.CAST -> platform == SettingsPlatform.ANDROID
+                PlayerBottomButton.SLEEP_TIMER -> !settings.playerActionsAtBottom
+                else -> true
+            }
+        }
     val previewOrder =
-        configuration.visibleOrder.filter { button ->
+        order.filterNot(configuration.hidden::contains).filter { button ->
             when (button) {
                 PlayerBottomButton.CAST -> {
                     platform == SettingsPlatform.ANDROID && settings.playerActionsAtBottom && settings.isPlayerCastButtonVisible
@@ -202,10 +209,6 @@ internal fun PlayerBottomButtonsSetting(platform: SettingsPlatform) {
 
                 PlayerBottomButton.VIDEO -> {
                     settings.playerActionsAtBottom && settings.showPlayerVideoButton && settings.musicVideoPlaybackEnabled
-                }
-
-                PlayerBottomButton.SLEEP_TIMER -> {
-                    !settings.playerActionsAtBottom
                 }
 
                 else -> {
