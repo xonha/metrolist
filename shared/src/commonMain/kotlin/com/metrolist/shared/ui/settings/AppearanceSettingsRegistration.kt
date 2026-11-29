@@ -780,8 +780,8 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 custom(
                     id = "playerBottomButtonOrder",
                     title = stringResource(Res.string.player_bottom_buttons),
-                ) {
-                    PlayerBottomButtonsSetting(host.platform)
+                ) { onSettingValueChanged ->
+                    PlayerBottomButtonsSetting(host.platform, onSettingValueChanged)
                 }
                 action(
                     id = "resetPlayerBottomButtons",

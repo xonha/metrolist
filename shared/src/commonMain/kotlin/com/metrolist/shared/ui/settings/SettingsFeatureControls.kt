@@ -188,7 +188,10 @@ private fun canvasContentSourceLabel(source: CanvasContentSource): String =
     }
 
 @Composable
-internal fun PlayerBottomButtonsSetting(platform: SettingsPlatform) {
+internal fun PlayerBottomButtonsSetting(
+    platform: SettingsPlatform,
+    onChanged: () -> Unit,
+) {
     val settings = Settings.shared
     val configuration = settings.playerBottomButtons
     val haptics = rememberMetrolistHaptics()
@@ -227,6 +230,7 @@ internal fun PlayerBottomButtonsSetting(platform: SettingsPlatform) {
         val reordered = order.toMutableList().apply { add(to, removeAt(from)) }.iterator()
         settings.playerBottomButtons =
             configuration.copy(order = configuration.order.map { if (it in order) reordered.next() else it })
+        onChanged()
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -296,6 +300,7 @@ internal fun PlayerBottomButtonsSetting(platform: SettingsPlatform) {
                                 onCheckedChange = { enabled ->
                                     val hidden = if (enabled) configuration.hidden - button else configuration.hidden + button
                                     settings.playerBottomButtons = configuration.copy(hidden = hidden)
+                                    onChanged()
                                 },
                             )
                         }
