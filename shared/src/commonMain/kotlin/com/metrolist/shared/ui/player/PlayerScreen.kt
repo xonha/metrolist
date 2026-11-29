@@ -235,6 +235,7 @@ import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import com.metrolist.shared.utils.Logger
+import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
@@ -2521,6 +2522,12 @@ fun PlayerScreen(
                                             // The player menu also opens the sleep timer.
                                             showSleepTimerButton = !playerActionsAtBottom,
                                             compactHandleSpace = usesCompactQueuePeek,
+                                            buttonOrder =
+                                                if (!isDesktop && !isTv && !isLandscape) {
+                                                    Settings.shared.playerBottomButtons.visibleOrder
+                                                } else {
+                                                    null
+                                                },
                                         )
                                     }
                                 },
