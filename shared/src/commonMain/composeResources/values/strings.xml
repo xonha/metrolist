@@ -5761,7 +5761,7 @@
     <string name="car_lights_send_now">Send colors now</string>
     <string name="car_lights_send_now_description">Push the current theme colors to the lights</string>
     <string name="device_connect_account_link_title">Account linking</string>
-    <string name="device_connect_account_link_enable">Automatically connect account devices</string>
+    <string name="device_connect_account_link_enable">Connect automatically</string>
     <string name="device_connect_account_link_summary">Automatically connect devices signed into the same account on the same local network. Enabled by default, independently of manual pairing.</string>
     <string name="device_connect_account_link_privacy_title">Shared account secret</string>
     <string name="device_connect_account_link_privacy">Stores a shared secret in a private YouTube playlist, which may be created even when manual pairing is disabled. Google and anyone with access to your account can read it. Local network permission is still required.</string>
