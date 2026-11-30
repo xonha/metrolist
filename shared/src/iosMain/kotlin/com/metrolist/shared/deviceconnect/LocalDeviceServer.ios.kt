@@ -82,7 +82,9 @@ actual class LocalDeviceServer {
         port: Int,
         onFailure: (Throwable) -> Unit,
         onChannel: suspend (DeviceChannel) -> Unit,
+        onAccountChannel: (suspend (DeviceChannel) -> Unit)?,
     ): Int {
+        // Account channels stay unsupported until iOS Device Connect crypto is available.
         stop()
         val currentGeneration = synchronized(lock) { ++generation }
         val queue = dispatch_queue_create("com.metrolist.deviceconnect.server", null)

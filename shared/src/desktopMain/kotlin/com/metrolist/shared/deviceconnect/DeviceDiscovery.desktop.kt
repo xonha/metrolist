@@ -66,13 +66,21 @@ actual class DeviceDiscoveryController actual constructor(
         deviceName: String,
         port: Int,
         deviceType: DeviceConnectDeviceType,
+        accountTag: String,
     ) {
         localDeviceId = deviceId
-        val properties = deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType)
+        val properties = deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType, accountTag)
         Logger.i(LOG_TAG, "mDNS register metrolist-$deviceId-$serviceInstanceId port=$port.")
         val register: (JmDNS) -> Unit = { jmDns ->
             jmDns.registerService(
-                ServiceInfo.create(serviceType(), "metrolist-$deviceId-${instanceName(jmDns.inetAddress)}", port, 0, 0, properties),
+                ServiceInfo.create(
+                    serviceType(),
+                    if (accountTag.isNotEmpty()) "metrolist-$deviceId" else "metrolist-$deviceId-${instanceName(jmDns.inetAddress)}",
+                    port,
+                    0,
+                    0,
+                    properties,
+                ),
             )
         }
         registration = register
@@ -118,7 +126,8 @@ actual class DeviceDiscoveryController actual constructor(
         session =
             MdnsDiscoverySession(
                 addresses = ::desktopDeviceConnectDiscoveryAddresses,
-                create = { JmDNS.create(it, "Metrolist-${instanceName(it)}") },
+                // Renewed sessions must not reuse a host label that links rotating account aliases.
+                create = { JmDNS.create(it, "Metrolist-${UUID.randomUUID()}") },
                 configure = { jmDns ->
                     instances += jmDns
                     registration?.invoke(jmDns)
@@ -281,6 +290,7 @@ actual class DeviceDiscoveryController actual constructor(
                             host = host,
                             port = info.port,
                             deviceType = deviceConnectTypeFromTxtRecord(info::getPropertyString),
+                            accountTag = info.getPropertyString(DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY).orEmpty(),
                         )
                     Logger.d(LOG_TAG, "mDNS resolved ${event.name} -> $host:${info.port} (deviceId=$deviceId)")
                     val changed =

@@ -13,21 +13,31 @@ package com.metrolist.shared.deviceconnect
 internal const val DEVICE_CONNECT_DEVICE_ID_TXT_KEY = "deviceId"
 internal const val DEVICE_CONNECT_DEVICE_NAME_TXT_KEY = "deviceName"
 internal const val DEVICE_CONNECT_DEVICE_TYPE_TXT_KEY = "deviceType"
+internal const val DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY = "accountTag"
 private const val DEVICE_CONNECT_DISCOVERY_NAME_MAX_CHARS = 48
 
 internal fun deviceConnectDiscoveryTxtRecords(
     deviceId: String,
     deviceName: String,
     deviceType: DeviceConnectDeviceType,
+    accountTag: String = "",
 ): Map<String, String> =
-    mapOf(
-        DEVICE_CONNECT_DEVICE_ID_TXT_KEY to deviceId,
-        DEVICE_CONNECT_DEVICE_NAME_TXT_KEY to
-            sanitizeDeviceName(deviceName)
-                .take(DEVICE_CONNECT_DISCOVERY_NAME_MAX_CHARS)
-                .dropLastWhile(Char::isHighSurrogate),
-        DEVICE_CONNECT_DEVICE_TYPE_TXT_KEY to deviceType.wireName,
-    )
+    if (accountTag.isNotEmpty()) {
+        // The caller supplies a rotating alias instead of its persistent device identity.
+        mapOf(
+            DEVICE_CONNECT_DEVICE_ID_TXT_KEY to deviceId,
+            DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY to accountTag,
+        )
+    } else {
+        mapOf(
+            DEVICE_CONNECT_DEVICE_ID_TXT_KEY to deviceId,
+            DEVICE_CONNECT_DEVICE_NAME_TXT_KEY to
+                sanitizeDeviceName(deviceName)
+                    .take(DEVICE_CONNECT_DISCOVERY_NAME_MAX_CHARS)
+                    .dropLastWhile(Char::isHighSurrogate),
+            DEVICE_CONNECT_DEVICE_TYPE_TXT_KEY to deviceType.wireName,
+        )
+    }
 
 internal fun deviceConnectNameFromTxtRecord(valueFor: (String) -> String?): String =
     sanitizeDeviceName(valueFor(DEVICE_CONNECT_DEVICE_NAME_TXT_KEY).orEmpty())
@@ -46,6 +56,7 @@ expect class DeviceDiscoveryController(
         deviceName: String,
         port: Int,
         deviceType: DeviceConnectDeviceType = DeviceConnectDeviceType.UNKNOWN,
+        accountTag: String = "",
     )
 
     suspend fun unregisterService()
@@ -67,4 +78,5 @@ data class DiscoveredDevice(
     val host: String,
     val port: Int,
     val deviceType: DeviceConnectDeviceType = DeviceConnectDeviceType.UNKNOWN,
+    val accountTag: String = "",
 )

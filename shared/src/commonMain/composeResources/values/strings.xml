@@ -1840,11 +1840,11 @@
     <!-- Device Connect (LAN P2P, Spotify Connect-like) -->
     <!-- Translators: Heading for device connect in the Device Connect. -->
     <string name="device_connect_title">Device Connect</string>
-    <string name="device_connect_summary">Pair trusted devices on your local network. Connections are encrypted.</string>
+    <string name="device_connect_summary">Manually approve trusted devices on your local network. Connections are encrypted. Disabled by default; account linking is controlled separately.</string>
     <!-- Translators: Label for beta in the Device Connect. -->
     <string name="device_connect_beta">Beta</string>
     <!-- Translators: Imperative action label for device connect enable in the Device Connect. -->
-    <string name="device_connect_enable">Enable</string>
+    <string name="device_connect_enable">Enable manual pairing</string>
     <!-- Retained for translation catalog compatibility; no longer referenced by Device Connect. -->
     <!-- Translators: Message explaining signed-out pairing in Device Connect. -->
     <string name="device_connect_signed_out_pairing">You are signed out. Compare the pairing code on both devices before approving.</string>
@@ -5758,4 +5758,15 @@
     <string name="car_lights_vivid_description">Boost saturation so soft theme colors stay colorful on LEDs</string>
     <string name="car_lights_send_now">Send colors now</string>
     <string name="car_lights_send_now_description">Push the current theme colors to the lights</string>
+    <string name="device_connect_account_link_title">Account linking</string>
+    <string name="device_connect_account_link_enable">Automatically connect account devices</string>
+    <string name="device_connect_account_link_summary">Automatically connect devices signed into the same account on the same local network. Enabled by default, independently of manual pairing.</string>
+    <string name="device_connect_account_link_privacy_title">Shared account secret</string>
+    <string name="device_connect_account_link_privacy">Stores a shared secret in a private YouTube playlist, which may be created even when manual pairing is disabled. Google and anyone with access to your account can read it. Local network permission is still required.</string>
+    <string name="device_connect_account_link_reset">Reset account link</string>
+    <string name="device_connect_account_link_resetting">Resetting account link…</string>
+    <string name="device_connect_account_link_reset_confirm">Replace the shared account secret? Other devices must refresh before the old secret stops working everywhere; this can take up to 10 minutes. Devices with access to the same account on the same local network can obtain the new secret and reconnect. This does not revoke a single device.</string>
+    <string name="device_connect_account_link_failed">Account linking failed. Check your account and connection, then try again.</string>
+    <string name="device_connect_account_link_device">Linked through your account</string>
+    <string name="device_connect_account_link_connected">Account device connected: %1$s</string>
 </resources>

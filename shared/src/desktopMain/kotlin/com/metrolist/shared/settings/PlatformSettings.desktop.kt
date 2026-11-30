@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.settings
 
+import com.metrolist.shared.constants.DeviceConnectAccountKeyCacheKey
 import com.metrolist.shared.constants.DiscordPendingAuthSessionKey
 import com.metrolist.shared.constants.LyricsOpenRouterOAuthKey
 import com.metrolist.shared.constants.LyricsOpenRouterOAuthSessionKey
@@ -81,6 +82,7 @@ private val secretKeys =
         "discordRefreshToken",
         "listenTogetherDesktopSession",
         "deviceConnectPairedDevices",
+        DeviceConnectAccountKeyCacheKey,
         "listenTogetherPairedRoomCode",
         "listenTogetherAutoJoinPairedRoom",
     )

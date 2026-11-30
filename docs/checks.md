@@ -31,6 +31,10 @@ Live YouTube tests are opt-in and never run in CI. See [InnerTube live tests](in
 
 ## Manual checks
 
+### Account linking
+
+Use two Android or desktop devices signed in to the same account on one LAN, with manual pairing off. Verify they connect without approval, appear in the picker and transfer playback. Turn off account linking and verify discovery and sessions stop; manual pairing must keep its approval flow. Reset and verify peers reconnect after refreshing. Verify a different account on the same LAN and the same account on another network never connect. On Android, deny local-network permission and verify no playlist is created.
+
 The [PR disclosure workflow](../.github/workflows/pr-ai-disclosure.yml) checks the PR body when it opens or changes. It posts one reminder for a missing or unfilled `AI usage:` declaration and updates that comment after the author supplies one. This is a comment-only check; review must verify the model names before approval or merge. See [PR disclosure](development.md#pr-disclosure) for the required declaration.
 
 ### Focus and navigation

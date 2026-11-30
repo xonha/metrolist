@@ -76,6 +76,8 @@ import com.metrolist.shared.constants.DesktopRenderBackendKey
 import com.metrolist.shared.constants.DesktopStoppedDownloadIdsJsonKey
 import com.metrolist.shared.constants.DesktopWindowPlacementKey
 import com.metrolist.shared.constants.DesktopWindowPositionKey
+import com.metrolist.shared.constants.DeviceConnectAccountKeyCacheKey
+import com.metrolist.shared.constants.DeviceConnectAccountLinkEnabledKey
 import com.metrolist.shared.constants.DeviceConnectDefaultDeviceIdKey
 import com.metrolist.shared.constants.DeviceConnectExperimentalEnabledKey
 import com.metrolist.shared.constants.DevtoolsBenchmarkClientsKey
@@ -232,6 +234,7 @@ import com.metrolist.shared.youtube.playback.PlaybackNetworkState
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
+import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
@@ -254,6 +257,16 @@ class Settings(
     private val settings: KmpSettings,
 ) {
     private val settingTypes = mutableMapOf<String, SettingType>()
+    private val accountCredentialRevision = atomic(0L)
+    internal val deviceConnectAccountCredentialRevision: Long get() = accountCredentialRevision.value
+
+    private fun invalidateDeviceConnectAccountKeyForCredentials(keys: Collection<String>) {
+        if (keys.any { it == "innerTubeCookie" || it == "dataSyncId" || it == "innerTubeAuthUser" }) {
+            accountCredentialRevision.incrementAndGet()
+            deviceConnectAccountKeyCache = ""
+        }
+    }
+
     private val preferenceRefreshers = mutableMapOf<String, () -> Unit>()
     private val preferenceDefaults = mutableMapOf<String, Any?>()
 
@@ -732,6 +745,8 @@ class Settings(
     var listenTogetherBlockedUsers by preference("")
 
     var deviceConnectEnabled by preference(false)
+    var deviceConnectAccountLinkEnabled by preference(DeviceConnectAccountLinkEnabledKey, true)
+    internal var deviceConnectAccountKeyCache by preference(DeviceConnectAccountKeyCacheKey, "")
     var deviceConnectDeviceId by preference("")
     var deviceConnectDeviceName by preference("")
     var deviceConnectPairedDevices by preference("")
@@ -1137,6 +1152,7 @@ class Settings(
         ) {
             synchronized(lock) {
                 if (this.value.value == value) return
+                thisRef.invalidateDeviceConnectAccountKeyForCredentials(listOf(key))
                 setter(key, value)
                 this.value = lazyOf(value)
             }
@@ -1223,11 +1239,13 @@ class Settings(
             entries["themeMode"] = PortableSetting("themeMode", SettingType.INT, ThemeMode.PURE_BLACK.ordinal.toString())
         }
         settings.applyBatch(entries.values.toList(), removedKeys)
+        invalidateDeviceConnectAccountKeyForCredentials(entries.keys + removedKeys)
         flush()
         preferenceRefreshers.values.forEach { it() }
     }
 
     internal fun applyStringBatch(values: Map<String, String>) {
+        invalidateDeviceConnectAccountKeyForCredentials(values.keys)
         settings.applyBatch(values.map { (key, value) -> PortableSetting(key, SettingType.STRING, value) }, emptySet())
         values.keys.forEach { preferenceRefreshers[it]?.invoke() }
     }
@@ -1236,6 +1254,7 @@ class Settings(
         private set
 
     internal fun refreshStoredValues() {
+        invalidateDeviceConnectAccountKeyForCredentials(listOf("innerTubeCookie"))
         preferenceRefreshers.values.forEach { it() }
         credentialsPending = (settings as? DeferredSecretMigrationSettings)?.secretRecoveryPending == true
     }
@@ -1413,6 +1432,7 @@ class Settings(
                 setOf(
                     "listenTogetherPairedRoomCode",
                     "deviceConnectPairedDevices",
+                    DeviceConnectAccountKeyCacheKey,
                     "spotifySession",
                     LyricsOpenRouterOAuthSessionKey,
                     DiscordPendingAuthSessionKey,

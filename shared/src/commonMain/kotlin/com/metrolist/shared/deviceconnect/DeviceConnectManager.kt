@@ -39,9 +39,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -51,6 +54,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
@@ -58,6 +62,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal const val DEVICE_CONNECT_MAX_FRAME_BYTES = 64L * 1024
+private const val ACCOUNT_DISCOVERY_PERIOD = 10 * 60_000L
 
 enum class LogLevel { DEBUG, INFO, WARN, ERROR }
 
@@ -148,6 +153,9 @@ class DeviceConnectManager
             val peers: List<PeerDevice> = emptyList(),
             val pairingRequests: List<PairingRequest> = emptyList(),
             val pairedDevices: List<PairedDevice> = emptyList(),
+            val accountLinkedDevices: List<PairedDevice> = emptyList(),
+            val accountLinkFailed: Boolean = false,
+            val accountLinkResetting: Boolean = false,
             val log: List<LogEntry> = emptyList(),
         )
 
@@ -188,6 +196,285 @@ class DeviceConnectManager
         private val discoveryFailed = MutableStateFlow(false)
 
         private var accountIdentity: AccountIdentitySnapshot? = null
+        private val accountKeys by lazy { DeviceConnectAccountKey() }
+        private var accountLinkJob: Job? = null
+        private var accountDiscovery: DeviceDiscoveryController? = null
+        private val accountNetworkPermission = MutableStateFlow(false)
+        private val accountConnectAttempts = mutableSetOf<String>()
+        private val accountConnectionJobs = mutableSetOf<Job>()
+        private val accountAttemptSlots = Semaphore(2)
+        private val announcedAccountDevices = mutableSetOf<String>()
+        private val accountNotificationEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+        val accountLinkNotifications: SharedFlow<String> = accountNotificationEvents
+
+        @Volatile private var accountLinkKey: ByteArray? = null
+
+        @Volatile private var accountLinkIdentity: AccountIdentitySnapshot? = null
+
+        private fun accountLinkAllowed(): Boolean {
+            val identity = identityProvider()
+            return settings.deviceConnectAccountLinkEnabled && accountNetworkPermission.value &&
+                identity.resolved && !identity.anonymous && !_state.value.accountLinkResetting
+        }
+
+        private fun accountKeyCurrent(key: ByteArray): Boolean =
+            accountLinkAllowed() && accountLinkIdentity == identityProvider() &&
+                accountLinkKey?.contentEquals(key) == true
+
+        fun resetAccountLink() {
+            scope.launch {
+                val started =
+                    stateMutex.withLock {
+                        if (_state.value.accountLinkResetting) {
+                            false
+                        } else {
+                            _state.value = _state.value.copy(accountLinkResetting = true)
+                            true
+                        }
+                    }
+                if (!started) return@launch
+                try {
+                    accountLinkJob?.cancel()
+                    accountLinkJob?.join()
+                    accountLinkJob = null
+                    val identity = identityProvider()
+                    stopAccountLink()
+                    accountKeys.reset(identity)
+                    stateMutex.withLock { _state.value = _state.value.copy(accountLinkFailed = false) }
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    stateMutex.withLock { _state.value = _state.value.copy(accountLinkFailed = true) }
+                    logWarn("Could not reset the local account link.")
+                } finally {
+                    stateMutex.withLock { _state.value = _state.value.copy(accountLinkResetting = false) }
+                    watchAccountLink(context, accountNetworkPermission.value)
+                }
+            }
+        }
+
+        private fun watchAccountLink(
+            context: Any?,
+            canUseLocalNetwork: Boolean,
+        ) {
+            this.context = context
+            accountNetworkPermission.value = canUseLocalNetwork
+            if (accountLinkJob?.isActive == true) return
+            accountLinkJob =
+                scope.launch {
+                    combine(
+                        snapshotFlow { identityProvider() to settings.deviceConnectAccountLinkEnabled },
+                        accountNetworkPermission,
+                    ) { account, permission -> account to permission }
+                        .collectLatest { (account, permission) ->
+                            stopAccountLink()
+                            accountKeys.clearLocal()
+                            stateMutex.withLock { announcedAccountDevices.clear() }
+                            val (identity, enabled) = account
+                            if (!enabled || !permission || identity.anonymous || !identity.resolved) return@collectLatest
+                            var failures = 0
+                            while (isActive && accountLinkAllowed()) {
+                                try {
+                                    val key = accountKeys.resolve(identity, forceRefresh = true)
+                                    if (identity != identityProvider() || !accountLinkAllowed()) break
+                                    val previous = accountLinkKey
+                                    if (previous != null && !previous.contentEquals(key)) stopAccountLink()
+                                    accountLinkIdentity = identity
+                                    accountLinkKey = key
+                                    enableRuntime(context)
+                                    if (!_state.value.serverRunning) error("Local listener unavailable")
+                                    restartAccountDiscovery(key)
+                                    failures = 0
+                                    stateMutex.withLock { _state.value = _state.value.copy(accountLinkFailed = false) }
+                                    delay(ACCOUNT_DISCOVERY_PERIOD.milliseconds)
+                                } catch (error: Exception) {
+                                    // Session guards can cancel an individual request during startup without
+                                    // cancelling this watcher. Retry those; propagate actual lifecycle cancellation.
+                                    currentCoroutineContext().ensureActive()
+                                    stopAccountLink()
+                                    stateMutex.withLock { _state.value = _state.value.copy(accountLinkFailed = true) }
+                                    val reason =
+                                        when (error.message) {
+                                            "YouTube account changed" -> "account session changed"
+                                            "YouTube account identity changed" -> "account identity changed"
+                                            "YouTube session does not match the current account" -> "session mismatch"
+                                            "YouTube Music sign-in is required" -> "missing account session"
+                                            "Account playlist library is incomplete" -> "incomplete playlist library"
+                                            "Account playlist ownership cannot be verified" -> "unverified playlist ownership"
+                                            "Account playlist is not private" -> "non-private account playlist"
+                                            "Account playlist ID mismatch" -> "playlist ID mismatch"
+                                            "Account playlist marker mismatch" -> "playlist marker mismatch"
+                                            "Account playlist metadata is missing" -> "missing playlist metadata"
+                                            "Account playlist metadata is invalid" -> "invalid playlist metadata"
+                                            "Account playlist key is missing" -> "missing playlist key"
+                                            "Account playlist read failed" -> "playlist read failed"
+                                            "Account playlist creation failed" -> "playlist creation failed"
+                                            "Account playlist update failed" -> "playlist update failed"
+                                            "Invalid account key cache" -> "invalid local key cache"
+                                            "Invalid account key length" -> "invalid key length"
+                                            else -> "transport or unexpected failure"
+                                        }
+                                    // Do not log raw exceptions: HTTP errors can contain account-specific response data.
+                                    logWarn("Local account link is unavailable ($reason); retrying with backoff.")
+                                    failures = (failures + 1).coerceAtMost(5)
+                                    delay((30_000L * (1L shl (failures - 1))).milliseconds)
+                                }
+                            }
+                        }
+                }
+        }
+
+        private suspend fun stopAccountLink() {
+            accountLinkKey = null
+            accountLinkIdentity = null
+            val oldDiscovery = accountDiscovery.also { accountDiscovery = null }
+            val attempts = stateMutex.withLock { accountConnectionJobs.toList() }
+            attempts.forEach { it.cancel() }
+            attempts.forEach { it.join() }
+            oldDiscovery?.close()
+            val sessions = stateMutex.withLock { connections.values.filter { it.accountAuthenticated } }
+            sessions.forEach { it.close(intentional = true, sendBye = false) }
+            withTimeoutOrNull(2_000.milliseconds) { sessions.forEach { it.awaitClosed() } }
+            stateMutex.withLock {
+                accountConnectAttempts.clear()
+                _state.value = _state.value.copy(accountLinkedDevices = emptyList())
+            }
+            lifecycleMutex.withLock {
+                if (!settings.deviceConnectEnabled && _state.value.serverRunning) disposeLocked()
+            }
+        }
+
+        private suspend fun restartAccountDiscovery(key: ByteArray) {
+            accountDiscovery?.close()
+            accountDiscovery = null
+            val epoch = nowMs() / ACCOUNT_DISCOVERY_PERIOD
+            val alias = deviceConnectAccountAlias()
+            val discovery =
+                DeviceDiscoveryController(
+                    context = context ?: return,
+                    onError = { _, _ ->
+                        scope.launch {
+                            stateMutex.withLock { _state.value = _state.value.copy(accountLinkFailed = true) }
+                        }
+                    },
+                )
+            accountDiscovery = discovery
+            discovery.registerService(
+                alias,
+                "",
+                _state.value.serverPort,
+                DeviceConnectDeviceType.UNKNOWN,
+                deviceConnectAccountDiscoveryTag(key, epoch),
+            )
+            discovery.startDiscovery(
+                onFound = { device ->
+                    val currentEpoch = nowMs() / ACCOUNT_DISCOVERY_PERIOD
+                    val matches =
+                        (currentEpoch - 1..currentEpoch + 1).any {
+                            device.accountTag == deviceConnectAccountDiscoveryTag(key, it)
+                        }
+                    if (accountDiscovery === discovery && matches && device.deviceId != alias && accountKeyCurrent(key) &&
+                        isValidDeviceId(device.deviceId) && isDeviceConnectLanHost(device.host) &&
+                        device.port in 1..65535
+                    ) {
+                        scope.launch { connectAccountDevice(device, key) }
+                    }
+                },
+                onLost = {},
+            )
+        }
+
+        private suspend fun connectAccountDevice(
+            peer: DiscoveredDevice,
+            key: ByteArray,
+        ) {
+            val endpoint = "${peer.host}:${peer.port}"
+            val attemptJob = checkNotNull(currentCoroutineContext()[Job])
+            val admitted =
+                stateMutex.withLock {
+                    if (!accountKeyCurrent(key) ||
+                        connections.values.any {
+                            it.accountAuthenticated && !it.closing && it.device.host == peer.host &&
+                                it.device.port == peer.port
+                        } ||
+                        endpoint in accountConnectAttempts || !accountAttemptSlots.tryAcquire()
+                    ) {
+                        false
+                    } else if (!connectionSlots.tryAcquire()) {
+                        accountAttemptSlots.release()
+                        false
+                    } else {
+                        accountConnectAttempts.add(endpoint)
+                        accountConnectionJobs.add(attemptJob)
+                        true
+                    }
+                }
+            if (!admitted) return
+            var channel: DeviceChannel? = null
+            var transferred = false
+            try {
+                // Include TCP and the HTTP upgrade: socket inactivity alone does not bound a slow peer.
+                withTimeout((2 * HANDSHAKE_TIMEOUT).milliseconds) {
+                    val client =
+                        stateMutex.withLock {
+                            httpClient ?: createDeviceConnectHttpClient().also { httpClient = it }
+                        }
+                    val socket =
+                        client.webSocketSession {
+                            url(deviceConnectWebSocketUrl(peer.host, peer.port).removeSuffix("/connect") + "/account-connect")
+                        }
+                    channel = ClientDeviceChannel(socket, peer.host)
+                    val authenticated = authenticateDeviceConnectAccountChannel(channel, key, incoming = false)
+                    channel = authenticated
+                    if (!accountKeyCurrent(key)) return@withTimeout
+                    val identity = refreshAccountIdentity()
+                    val id = "account-out-${stateMutex.withLock { ++connectionCounter }}"
+                    val session =
+                        PeerSession(
+                            id,
+                            PeerDevice(id, "", peer.host, peer.port, PeerState.HANDSHAKING),
+                            authenticated,
+                            false,
+                            identity,
+                            expectedPeerId = null,
+                            accountAuthenticated = true,
+                        )
+                    val registered =
+                        stateMutex.withLock {
+                            if (accountKeyCurrent(key) && _state.value.serverRunning) {
+                                connections[id] = session
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    if (!registered) return@withTimeout
+                    transferred = true
+                    session.start()
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                logDebug("Local account peer did not authenticate.")
+            } finally {
+                withContext(NonCancellable) {
+                    try {
+                        if (!transferred) {
+                            runCatching { channel?.close() }
+                            connectionSlots.release()
+                        }
+                    } finally {
+                        try {
+                            accountAttemptSlots.release()
+                        } finally {
+                            // Keep the job visible to stopAccountLink until all resources have been released.
+                            stateMutex.withLock {
+                                accountConnectAttempts.remove(endpoint)
+                                accountConnectionJobs.remove(attemptJob)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         init {
             val identity = identityProvider()
@@ -214,7 +501,7 @@ class DeviceConnectManager
                 useLegacyShuffle = { settings.useLegacyShuffle },
                 defaultDeviceId = {
                     settings.deviceConnectDefaultDeviceId.takeIf { id ->
-                        state.value.pairedDevices.any { it.deviceId == id }
+                        (state.value.pairedDevices + state.value.accountLinkedDevices).any { it.deviceId == id }
                     }
                 },
             )
@@ -254,6 +541,12 @@ class DeviceConnectManager
             context: Any?,
             canUseLocalNetwork: Boolean = true,
         ) {
+            watchAccountLink(context, canUseLocalNetwork)
+            if (!canUseLocalNetwork && settings.deviceConnectAccountLinkEnabled &&
+                identityProvider().let { it.resolved && !it.anonymous }
+            ) {
+                stateMutex.withLock { _state.value = _state.value.copy(requiresPermission = true) }
+            }
             if (!settings.deviceConnectEnabled) return
             if (!canUseLocalNetwork) {
                 stateMutex.withLock {
@@ -267,8 +560,13 @@ class DeviceConnectManager
 
         private suspend fun enableRuntime(context: Any?) =
             lifecycleMutex.withLock {
-                if (!settings.deviceConnectEnabled) return@withLock
-                if (_state.value.enabled) return@withLock
+                if (!settings.deviceConnectEnabled && !accountLinkAllowed()) return@withLock
+                if (_state.value.enabled) {
+                    if (settings.deviceConnectEnabled && discovery == null) {
+                        localInfo?.let { startDiscovery(it, _state.value.serverPort) }
+                    }
+                    return@withLock
+                }
                 stateMutex.withLock {
                     autoConnectRetry.clear()
                     _state.value = _state.value.copy(requiresPermission = false, serverFailed = false)
@@ -306,7 +604,7 @@ class DeviceConnectManager
                             pairedDevices = pairedDevices,
                         )
                 }
-                startDiscovery(local, actualPort)
+                if (settings.deviceConnectEnabled) startDiscovery(local, actualPort)
                 startHeartbeat()
                 logInfo("DeviceConnect enabled on port $actualPort (id=${local.deviceId}).")
             }
@@ -317,6 +615,14 @@ class DeviceConnectManager
                 val disposed =
                     lifecycleMutex.withLock {
                         if (settings.deviceConnectEnabled) {
+                            false
+                        } else if (accountLinkKey != null && accountLinkAllowed()) {
+                            stopDiscovery()
+                            val manualSessions =
+                                stateMutex.withLock {
+                                    connections.values.filterNot { it.accountAuthenticated }
+                                }
+                            manualSessions.forEach { it.close(intentional = true) }
                             false
                         } else {
                             disposeLocked()
@@ -382,6 +688,7 @@ class DeviceConnectManager
         }
 
         fun pair(deviceId: String) {
+            if (!settings.deviceConnectEnabled) return
             scope.launch {
                 val peer =
                     stateMutex.withLock {
@@ -399,6 +706,7 @@ class DeviceConnectManager
         }
 
         fun connectDirect(address: String) {
+            if (!settings.deviceConnectEnabled) return
             val endpoint =
                 parseDeviceConnectEndpoint(address) ?: run {
                     logWarn("Direct connection rejected: \"$address\" is not a LAN or VPN IPv4:port or [IPv6]:port endpoint.")
@@ -419,14 +727,17 @@ class DeviceConnectManager
                                 current.state == PeerState.ERROR
                         val paired = _state.value.pairedDevices.any { it.deviceId == deviceId }
                         val due = autoConnectRetry.isDue(deviceId, autoConnectNowMs())
-                        current.takeIf { retryable && paired && due && _state.value.enabled }?.let { peer ->
-                            val endpoint = discoveredEndpoints.first(deviceId)
-                            if (endpoint != null) {
-                                peer.copy(host = endpoint.host, port = endpoint.port, serviceName = endpoint.serviceName)
-                            } else {
-                                peer.takeIf { it.serviceName.isNotBlank() }
+                        current
+                            .takeIf {
+                                retryable && paired && due && settings.deviceConnectEnabled && _state.value.enabled
+                            }?.let { peer ->
+                                val endpoint = discoveredEndpoints.first(deviceId)
+                                if (endpoint != null) {
+                                    peer.copy(host = endpoint.host, port = endpoint.port, serviceName = endpoint.serviceName)
+                                } else {
+                                    peer.takeIf { it.serviceName.isNotBlank() }
+                                }
                             }
-                        }
                     }
                 var peer = candidate() ?: return@launch
                 // Both sides discover each other; the larger id yields so one link wins instead of two racing.
@@ -524,6 +835,7 @@ class DeviceConnectManager
         }
 
         fun rescan() {
+            if (!settings.deviceConnectEnabled) return
             val running = _state.value.serverRunning
             val port = _state.value.serverPort
             if (!running || port <= 0 || localInfo == null) {
@@ -552,7 +864,10 @@ class DeviceConnectManager
                     srv.start(
                         port = port,
                         onFailure = { onServerFailure(srv, it) },
-                        onChannel = { channel -> handleIncomingChannel(channel) },
+                        onChannel = { channel ->
+                            if (settings.deviceConnectEnabled) handleIncomingChannel(channel) else channel.close()
+                        },
+                        onAccountChannel = { channel -> handleIncomingChannel(channel, accountMode = true) },
                     )
                 } catch (e: Exception) {
                     runCatching { srv.stop() }
@@ -697,6 +1012,7 @@ class DeviceConnectManager
             device: DiscoveredDevice,
             generation: Long,
         ): Boolean {
+            if (device.accountTag.isNotEmpty()) return false
             if (!isValidDeviceId(device.deviceId) || !isDeviceConnectLanHost(device.host) || device.port !in 1..65535) {
                 logWarn(
                     "Ignored invalid discovery record from ${device.host}:${device.port} " +
@@ -808,7 +1124,18 @@ class DeviceConnectManager
             channel: DeviceChannel,
             isIncoming: Boolean,
             expectedPeerId: String? = null,
+            accountKey: ByteArray? = null,
+            decorateAuthenticatedChannel: (DeviceChannel) -> DeviceChannel = { it },
         ) {
+            val authenticatedChannel =
+                decorateAuthenticatedChannel(
+                    if (accountKey == null) channel else authenticateDeviceConnectAccountChannel(channel, accountKey, isIncoming),
+                )
+            if (accountKey != null) {
+                accountNetworkPermission.value = true
+                accountLinkIdentity = identityProvider()
+                accountLinkKey = accountKey
+            }
             val expectedId = expectedPeerId.orEmpty()
             require(expectedPeerId == null || isValidDeviceId(expectedId)) { "invalid expected peer id" }
             val info = localInfoProvider()
@@ -827,12 +1154,21 @@ class DeviceConnectManager
                     serviceName = if (expectedPeerId == null) "" else "test-$expectedId",
                 )
             val session =
-                runCatching { PeerSession(connId, initial, channel, isIncoming, identity, expectedPeerId = expectedPeerId) }
-                    .getOrElse { error ->
-                        connectionSlots.release()
-                        channel.close()
-                        throw error
-                    }
+                runCatching {
+                    PeerSession(
+                        connId,
+                        initial,
+                        authenticatedChannel,
+                        isIncoming,
+                        identity,
+                        expectedPeerId = expectedPeerId,
+                        accountAuthenticated = accountKey != null,
+                    )
+                }.getOrElse { error ->
+                    connectionSlots.release()
+                    channel.close()
+                    throw error
+                }
             stateMutex.withLock {
                 _state.value =
                     _state.value.copy(
@@ -850,8 +1186,17 @@ class DeviceConnectManager
             session.start()
         }
 
-        private suspend fun handleIncomingChannel(channel: DeviceChannel) {
+        private suspend fun handleIncomingChannel(
+            rawChannel: DeviceChannel,
+            accountMode: Boolean = false,
+        ) {
+            val key = if (accountMode) accountLinkKey?.takeIf(::accountKeyCurrent) else null
+            if (accountMode && key == null) {
+                rawChannel.close()
+                return
+            }
             val identity = refreshAccountIdentity()
+            var channel = rawChannel
             val connId = "in-${stateMutex.withLock { ++connectionCounter }}"
             val remote = channel.remoteHost
             val admitted =
@@ -870,7 +1215,21 @@ class DeviceConnectManager
                 channel.close()
                 return
             }
-            logInfo("[$connId] incoming WebSocket from ${remote ?: "unknown address"} (connection accepted).")
+            if (accountMode) {
+                try {
+                    channel = authenticateDeviceConnectAccountChannel(rawChannel, checkNotNull(key), incoming = true)
+                    check(accountKeyCurrent(key) && identity == identityProvider()) { "Account changed" }
+                } catch (error: Exception) {
+                    withContext(NonCancellable) {
+                        runCatching { channel.close() }
+                        connectionSlots.release()
+                        stateMutex.withLock { incomingAdmission.release(remote.orEmpty()) }
+                    }
+                    if (error is CancellationException) throw error
+                    return
+                }
+            }
+            logDebug("[$connId] local connection accepted.")
             val placeholder =
                 PeerDevice(
                     id = connId,
@@ -888,6 +1247,7 @@ class DeviceConnectManager
                         isIncoming = true,
                         identity = identity,
                         incomingAdmissionHeld = true,
+                        accountAuthenticated = accountMode,
                     )
                 }.getOrElse {
                     logError("[$connId] could not start session for ${remote ?: "unknown"}: ${it.message}", it)
@@ -1128,7 +1488,7 @@ class DeviceConnectManager
             lifecycleMutex.withLock {
                 val info = localInfo ?: return
                 val port = _state.value.serverPort
-                if (!_state.value.serverRunning || port <= 0) return
+                if (!settings.deviceConnectEnabled || !_state.value.serverRunning || port <= 0) return
                 logInfo("Retrying service discovery after a failure or a missing paired device.")
                 stopDiscovery()
                 startDiscovery(info, port)
@@ -1148,7 +1508,8 @@ class DeviceConnectManager
                 }
                 logInfo("Local network changed; restarting service discovery.")
                 stopDiscovery()
-                localInfo?.let { startDiscovery(it, current.serverPort) }
+                if (settings.deviceConnectEnabled) localInfo?.let { startDiscovery(it, current.serverPort) }
+                accountLinkKey?.let { restartAccountDiscovery(it) }
             }
         }
 
@@ -1161,7 +1522,9 @@ class DeviceConnectManager
             private val allowNewPairing: Boolean = true,
             private var incomingAdmissionHeld: Boolean = false,
             private val expectedPeerId: String? = if (isIncoming) null else initial.id,
+            val accountAuthenticated: Boolean = false,
         ) {
+            private val authenticatedAccountKey = if (accountAuthenticated) accountLinkKey else null
             private val keypair = DeviceCrypto.generateEcKeyPair()
             private val localRole = if (isIncoming) DeviceConnectRole.RESPONDER else DeviceConnectRole.INITIATOR
             private val peerRole = if (isIncoming) DeviceConnectRole.INITIATOR else DeviceConnectRole.RESPONDER
@@ -1579,7 +1942,13 @@ class DeviceConnectManager
                 }
                 if (!isIncoming && expectedPeerId == null && !notifyPeerState(hello.deviceId, device.name, PeerState.HANDSHAKING)) return
                 logInfo("$logTag HELLO received; v$DEVICE_CONNECT_PROTOCOL_VERSION directional session keys derived.")
-                sendIdentity()
+                if (accountAuthenticated) {
+                    if (!ensureSessionIdentityCurrent()) return
+                    if (!notifyPeerState(device.id, device.name, PeerState.CONNECTED)) return
+                    sendDeviceInfo()
+                } else {
+                    sendIdentity()
+                }
             }
 
             private suspend fun retainPreferredSessionAfterHello(): Boolean {
@@ -1597,10 +1966,13 @@ class DeviceConnectManager
                         } else {
                             val connected = candidates.firstOrNull { it.device.state == PeerState.CONNECTED }
                             val preferredIncoming = localId > peerId
+                            // An unauthenticated legacy HELLO must not displace an account-authenticated socket.
+                            val authenticatedCandidates =
+                                candidates.filter { it.accountAuthenticated }.ifEmpty { candidates }
                             val winner =
-                                connected ?: candidates
+                                connected ?: authenticatedCandidates
                                     .filter { it.isIncoming == preferredIncoming }
-                                    .ifEmpty { candidates }
+                                    .ifEmpty { authenticatedCandidates }
                                     .minBy { checkNotNull(it.transcriptHash).toBase64() }
                             (candidates - winner).also { duplicates ->
                                 duplicates.forEach { it.close() }
@@ -2076,7 +2448,11 @@ class DeviceConnectManager
             }
 
             private fun ensureSessionIdentityCurrent(): Boolean {
-                if (isCurrentDeviceConnectIdentity(identity, identityProvider())) return true
+                if (isCurrentDeviceConnectIdentity(identity, identityProvider()) &&
+                    (!accountAuthenticated || authenticatedAccountKey?.let(::accountKeyCurrent) == true)
+                ) {
+                    return true
+                }
                 logWarn("$logTag account identity changed during pairing; session was suspended.")
                 close()
                 scope.launch { refreshAccountIdentity() }
@@ -2153,6 +2529,10 @@ class DeviceConnectManager
                         )
                     }
                 if (metadataChanged) refreshPairedDevices()
+                if (accountAuthenticated) {
+                    val announce = stateMutex.withLock { announcedAccountDevices.add(payload.deviceId) }
+                    if (announce) accountNotificationEvents.tryEmit(sanitizeDeviceName(payload.deviceName))
+                }
                 if (!notifyPeerState(
                         payload.deviceId,
                         payload.deviceName,
@@ -2635,7 +3015,18 @@ class DeviceConnectManager
         }
 
         private fun rebuildPeers() {
-            _state.value = _state.value.copy(peers = peerById.values.toList())
+            val accountIds =
+                connections.values
+                    .filter { it.accountAuthenticated && !it.closing }
+                    .mapTo(mutableSetOf()) { it.device.id }
+            _state.value =
+                _state.value.copy(
+                    peers = peerById.values.toList(),
+                    accountLinkedDevices =
+                        peerById.values
+                            .filter { it.id in accountIds && it.state == PeerState.CONNECTED }
+                            .map { PairedDevice(it.id, it.name, it.model, it.deviceType) },
+                )
         }
 
         private fun autoConnectNowMs(): Long = autoConnectTimeSource.elapsedNow().inWholeMilliseconds
@@ -2720,7 +3111,7 @@ class DeviceConnectManager
                             refreshAccountIdentity()
                             logInfo("Rescanning for devices…")
                             stopDiscovery()
-                            startDiscovery(info, state.serverPort)
+                            if (settings.deviceConnectEnabled) startDiscovery(info, state.serverPort)
                         }
                         connected
                     }
@@ -2730,6 +3121,9 @@ class DeviceConnectManager
 
         suspend fun release() {
             logInfo("Device Connect release started.")
+            accountLinkJob?.cancel()
+            accountLinkJob?.join()
+            stopAccountLink()
             lifecycleMutex.withLock { disposeLocked() }
             logInfo("Device Connect release completed.")
             remote.close()

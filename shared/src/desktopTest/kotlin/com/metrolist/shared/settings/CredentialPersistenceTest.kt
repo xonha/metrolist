@@ -1,6 +1,27 @@
 package com.metrolist.shared.settings
 
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.shared.api.YouTubeRepository
+import com.metrolist.shared.constants.DeviceConnectAccountKeyCacheKey
+import com.metrolist.shared.deviceconnect.AccountIdentity
+import com.metrolist.shared.deviceconnect.DeviceConnectAccountKey
 import com.metrolist.shared.utils.OsUtil
+import com.russhwolf.settings.MapSettings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
 import java.io.File
 import java.nio.file.Files
@@ -22,6 +43,181 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CredentialPersistenceTest {
+    @Test
+    fun failedAccountKeyWriteResumesKnownEmptyCreationButNeverReinitializesTamperedMetadata() =
+        withAccountKeyPlaylistFixture(emptyMap()) { keys, fixture ->
+            val identity = AccountIdentity.snapshot()
+            fixture.failWrites = true
+            assertFailsWith<IllegalStateException> { keys.resolve(identity) }
+            assertEquals(listOf(""), fixture.descriptions.values.toList())
+            fixture.failWrites = false
+            val recovered = keys.resolve(identity, forceRefresh = true)
+            assertEquals(32, recovered.size)
+            assertEquals(1, fixture.descriptions.size)
+            keys.clearLocal()
+            assertContentEquals(recovered, keys.resolve(identity, forceRefresh = true))
+            val id = fixture.descriptions.keys.single()
+            fixture.descriptions[id] = " "
+            assertFailsWith<IllegalStateException> { keys.resolve(identity, forceRefresh = true) }
+            assertEquals(" ", fixture.descriptions.getValue(id))
+            val reset = keys.reset(identity)
+            assertContentEquals(reset, keys.resolve(identity, forceRefresh = true))
+            assertFalse(recovered.contentEquals(reset))
+        }
+
+    @Test
+    fun explicitAccountKeyResetRecoversUnknownEmptyDuplicatesButRejectsNonprivateOrCorruptOtherMarkers() =
+        withAccountKeyPlaylistFixture(mapOf("PLaaa" to "", "PLzzz" to "")) { keys, fixture ->
+            val identity = AccountIdentity.snapshot()
+            assertFailsWith<IllegalStateException> { keys.resolve(identity, forceRefresh = true) }
+            assertTrue(fixture.descriptions.values.all { it.isEmpty() })
+            val reset = keys.reset(identity)
+            keys.clearLocal()
+            assertContentEquals(reset, keys.resolve(identity, forceRefresh = true))
+            assertEquals(2, fixture.descriptions.size)
+            assertEquals(fixture.descriptions.getValue("PLaaa"), fixture.descriptions.getValue("PLzzz"))
+            // A valid duplicate must rotate too; otherwise deleting the canonical marker revives the old key.
+            val rotated = keys.reset(identity)
+            assertFalse(reset.contentEquals(rotated))
+            assertEquals(fixture.descriptions.getValue("PLaaa"), fixture.descriptions.getValue("PLzzz"))
+            val canonical = fixture.descriptions.getValue("PLaaa")
+            fixture.descriptions["PLzzz"] = "unrelated nonprotocol description"
+            assertFailsWith<IllegalStateException> { keys.reset(identity) }
+            assertEquals(canonical, fixture.descriptions.getValue("PLaaa"))
+            fixture.descriptions["PLzzz"] = ""
+            fixture.privacy = "PUBLIC"
+            assertFailsWith<IllegalStateException> { keys.reset(identity) }
+            assertEquals(canonical, fixture.descriptions.getValue("PLaaa"))
+            assertEquals("", fixture.descriptions.getValue("PLzzz"))
+        }
+
+    private class AccountKeyPlaylistFixture(
+        initial: Map<String, String>,
+    ) {
+        val descriptions = initial.toMutableMap()
+        var failWrites = false
+        var privacy = "PRIVATE"
+
+        fun library(): String {
+            val items =
+                descriptions.keys.joinToString(",") { id ->
+                    """
+                    {"musicTwoRowItemRenderer":{
+                      "title":{"runs":[{"text":"metrolist-device-connect-account-v1"}]},
+                      "navigationEndpoint":{"browseEndpoint":{"browseId":"VL$id"}}
+                    }}
+                    """
+                }
+            return """{"contents":{"sectionListRenderer":{"contents":[{"gridRenderer":{"items":[$items]}}]}}}"""
+        }
+
+        fun playlist(id: String): String {
+            val description = Json.encodeToString(descriptions.getValue(id))
+            // Reduced owner/private edit-header fixture, matching PlaylistHeaderTest's upstream recording.
+            return """
+                {"header":{"musicEditablePlaylistDetailHeaderRenderer":{"editHeader":{"musicPlaylistEditHeaderRenderer":{
+                  "privacy":"$privacy",
+                  "playlistId":"$id",
+                  "title":{"runs":[{"text":"metrolist-device-connect-account-v1"}]},
+                  "description":{"runs":[{"text":$description}]}
+                }}}}}
+                """
+        }
+    }
+
+    private fun withAccountKeyPlaylistFixture(
+        initial: Map<String, String>,
+        block: suspend (DeviceConnectAccountKey, AccountKeyPlaylistFixture) -> Unit,
+    ) = runBlocking {
+        val fixture = AccountKeyPlaylistFixture(initial)
+        val previous = Settings.sharedOverrideForTest()
+        val settings =
+            Settings(MapSettings()).apply {
+                innerTubeCookie = "SAPISID=account-key-fixture"
+                dataSyncId = "account-key-fixture-account"
+            }
+        val client =
+            HttpClient(
+                MockEngine { request ->
+                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    val response =
+                        when (request.url.encodedPath.substringAfterLast('/')) {
+                            "create" -> {
+                                assertEquals("PRIVATE", body["privacyStatus"]?.jsonPrimitive?.content)
+                                val id = "PLcreated${fixture.descriptions.size}"
+                                fixture.descriptions[id] = ""
+                                """{"playlistId":"$id"}"""
+                            }
+
+                            "edit_playlist" -> {
+                                if (fixture.failWrites) {
+                                    return@MockEngine respond(
+                                        "{}",
+                                        HttpStatusCode.ServiceUnavailable,
+                                        headersOf(HttpHeaders.ContentType, "application/json"),
+                                    )
+                                }
+                                val id = checkNotNull(body["playlistId"]).jsonPrimitive.content
+                                val action = checkNotNull(body["actions"]).jsonArray.single().jsonObject
+                                fixture.descriptions[id] = checkNotNull(action["playlistDescription"]).jsonPrimitive.content
+                                """{"status":"STATUS_SUCCEEDED"}"""
+                            }
+
+                            "browse" -> {
+                                val id = checkNotNull(body["browseId"]).jsonPrimitive.content
+                                if (id == "FEmusic_liked_playlists") fixture.library() else fixture.playlist(id.removePrefix("VL"))
+                            }
+
+                            else -> {
+                                error("Unexpected playlist fixture endpoint")
+                            }
+                        }
+                    respond(response, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                },
+            ) { install(ContentNegotiation) { json() } }
+        val tube =
+            InnerTube(client, retryDelay = {}).apply {
+                replaceSession(settings.innerTubeCookie, null, settings.dataSyncId, settings.innerTubeAuthUser, true)
+            }
+        Settings.replaceSharedForTest(settings)
+        try {
+            block(DeviceConnectAccountKey(YouTubeRepository(tube)), fixture)
+        } finally {
+            Settings.replaceSharedForTest(previous)
+            tube.close()
+            client.close()
+        }
+    }
+
+    @Test
+    fun accountLinkKeyStaysInSecretStorageAndOutOfBackupsAndClearsOnAccountChanges() {
+        val directory = createTempDirectory("metrolist-account-link-key").toFile()
+        try {
+            val settingsFile = File(directory, "settings.properties")
+            val secrets = UnavailableSecretStore(File(directory, "secrets.properties"), RuntimeException("test"))
+            val backing = DesktopFileSettings(settingsFile, Properties(), secrets)
+            val settings = Settings(backing)
+            settings.deviceConnectAccountKeyCache = "account-key-sentinel"
+            settings.flush()
+            assertEquals("account-key-sentinel", secrets.get(DeviceConnectAccountKeyCacheKey))
+            assertFalse(settingsFile.readText().contains("account-key-sentinel"))
+            assertFalse(settings.exportBackupSettings().entries.any { it.key == DeviceConnectAccountKeyCacheKey })
+            settings.innerTubeCookie = "SAPISID=changed"
+            assertEquals("", settings.deviceConnectAccountKeyCache)
+            settings.deviceConnectAccountKeyCache = "account-key-sentinel"
+            settings.dataSyncId = "different-account"
+            assertEquals("", settings.deviceConnectAccountKeyCache)
+            settings.deviceConnectAccountKeyCache = "account-key-sentinel"
+            settings.innerTubeAuthUser = "1"
+            assertEquals("", settings.deviceConnectAccountKeyCache)
+            settings.deviceConnectAccountKeyCache = "account-key-sentinel"
+            settings.applyStringBatch(mapOf("innerTubeCookie" to "", "dataSyncId" to ""))
+            assertEquals("", settings.deviceConnectAccountKeyCache)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun startupDeadlineKeepsTimedOutLinuxCredentialsPendingForRecovery() {
         val directory = Files.createTempDirectory("metrolist-startup-deadline").toFile()
