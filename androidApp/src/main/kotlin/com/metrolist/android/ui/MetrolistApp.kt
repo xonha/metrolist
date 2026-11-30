@@ -317,7 +317,7 @@ import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.DISMISSED_ANCHOR
 import com.metrolist.shared.ui.components.DeviceConnectAccountLinkSnackbar
-import com.metrolist.shared.ui.components.DeviceConnectPlayingOnFloatingButton
+import com.metrolist.shared.ui.components.DeviceConnectFloatingButton
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.LocalDeviceConnectFollowedDevice
 import com.metrolist.shared.ui.components.LocalDownloadedSongIds
@@ -326,6 +326,7 @@ import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.UnavailableSongSnackbar
 import com.metrolist.shared.ui.components.followedDeviceName
 import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.components.isInRemoteSession
 import com.metrolist.shared.ui.components.lyrics.LyricsTranslationSnackbar
 import com.metrolist.shared.ui.components.rememberBottomSheetState
 import com.metrolist.shared.ui.design.expressive.components.ExpressiveMiniPlayerHeight
@@ -485,6 +486,7 @@ fun MetrolistApp(
         val playerBackgroundOpaque = MaterialTheme.colorScheme.surfaceContainer.alpha == 1f
         val deviceConnectState by AndroidDeviceConnect.manager.state.collectAsState()
         val followedDevice = AndroidDeviceConnect.manager.followedDeviceName()
+        val deviceConnectInSession = AndroidDeviceConnect.manager.isInRemoteSession()
         DeviceConnectPairingHost(
             state = deviceConnectState,
             onApprovePairing = AndroidDeviceConnect.manager::approvePairing,
@@ -1463,8 +1465,9 @@ fun MetrolistApp(
                                 onSearchLongClick = { navigator.navigate(Screen.Recognition) },
                                 floatingNavigation = useFloatingNavBar,
                                 floatingLeadingContent = {
-                                    DeviceConnectPlayingOnFloatingButton(
-                                        deviceName = followedDevice,
+                                    DeviceConnectFloatingButton(
+                                        connected = deviceConnectInSession,
+                                        followedDeviceName = followedDevice,
                                         onClick = { showDeviceConnectSheet = true },
                                     )
                                 },

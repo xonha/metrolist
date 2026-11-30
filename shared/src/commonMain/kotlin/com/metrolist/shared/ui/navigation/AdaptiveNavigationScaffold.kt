@@ -290,7 +290,7 @@ fun <T> AdaptiveNavigationScaffold(
     navigationVisible: Boolean = true,
     floatingNavigation: Boolean = false,
     floatingSeparateKey: T? = null,
-    floatingLeadingContent: @Composable () -> Unit = {},
+    floatingLeadingContent: (@Composable () -> Unit)? = null,
     onFloatingNavigationHeightChanged: (Dp) -> Unit = {},
     onFloatingNavigationOccupiedHeightChanged: (Dp) -> Unit = {},
     navigationSuiteType: NavigationSuiteType = layout.navigationSuiteType,

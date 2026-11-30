@@ -58,7 +58,7 @@ private val FloatingItemHeight = 48.dp
 private val FloatingBarShadow = 6.dp
 
 /** Space between the floating bar and the round buttons beside it. */
-val FloatingBarGap = 12.dp
+private val FloatingBarGap = 12.dp
 
 @Composable
 internal fun <T> FloatingNavigation(
@@ -70,7 +70,7 @@ internal fun <T> FloatingNavigation(
     itemModifier: @Composable (T) -> Modifier,
     onBarHeightChanged: (Dp) -> Unit,
     modifier: Modifier = Modifier,
-    leadingContent: @Composable () -> Unit = {},
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     AnimatedVisibility(
@@ -109,7 +109,7 @@ private fun <T> FloatingNavigationBar(
     onSelect: (T) -> Unit,
     separateKey: T?,
     itemModifier: @Composable (T) -> Modifier,
-    leadingContent: @Composable () -> Unit,
+    leadingContent: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val pillItems = items.filter { it.key != separateKey }
@@ -123,8 +123,10 @@ private fun <T> FloatingNavigationBar(
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Leading content adds its own trailing gap, so it can animate in without a jump.
-        leadingContent()
+        if (leadingContent != null) {
+            leadingContent()
+            Spacer(Modifier.width(FloatingBarGap))
+        }
         Surface(
             modifier = Modifier.wrapContentWidth().height(FloatingBarHeight),
             shape = CircleShape,

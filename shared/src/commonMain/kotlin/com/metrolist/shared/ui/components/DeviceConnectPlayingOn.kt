@@ -4,14 +4,8 @@
  */
 package com.metrolist.shared.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,9 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,9 +31,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.deviceconnect.DeviceConnectManager
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.device_connect_picker_title
 import com.metrolist.shared.generated.resources.device_connect_playing_on
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.navigation.FloatingBarGap
 import com.metrolist.shared.ui.navigation.FloatingNavigationButton
 import org.jetbrains.compose.resources.stringResource
 
@@ -61,33 +52,40 @@ fun DeviceConnectManager.followedDeviceName(): String? {
         ?: (devices.pairedDevices + devices.accountLinkedDevices).firstOrNull { it.deviceId == targetId }?.deviceName
 }
 
-/**
- * Primary-colored button beside the floating navigation bar while another device plays the audio; opens the device
- * picker. It slides in and out with the follow state.
- */
+/** True while this device shares a playback session with another device, as controller or as controlled target. */
 @Composable
-fun DeviceConnectPlayingOnFloatingButton(
-    deviceName: String?,
+fun DeviceConnectManager.isInRemoteSession(): Boolean {
+    val sync by remote.state.collectAsState()
+    val devices by state.collectAsState()
+    val localId = devices.localDeviceId
+    if (sync.sessionId == null) return false
+    return (sync.targetId != null && sync.targetId != localId) || sync.controllerIds.any { it != localId }
+}
+
+/** Device picker button beside the floating navigation bar; primary-colored while in a remote session. */
+@Composable
+fun DeviceConnectFloatingButton(
+    connected: Boolean,
+    followedDeviceName: String?,
     onClick: () -> Unit,
 ) {
-    // Keep the last name so the exit animation still has a label to announce.
-    var shownName by remember { mutableStateOf(deviceName) }
-    if (deviceName != null && deviceName != shownName) shownName = deviceName
-    AnimatedVisibility(
-        visible = deviceName != null,
-        enter = fadeIn() + expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f), expandFrom = Alignment.Start),
-        exit = fadeOut() + shrinkHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f), shrinkTowards = Alignment.Start),
-    ) {
-        Box(Modifier.padding(end = FloatingBarGap)) {
-            FloatingNavigationButton(
-                onClick = onClick,
-                icon = MetrolistIcons.Outlined.Devices,
-                contentDescription = stringResource(Res.string.device_connect_playing_on, shownName.orEmpty()),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
-        }
-    }
+    val containerColor by animateColorAsState(
+        if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+        label = "deviceConnectButtonContainer",
+    )
+    val contentColor by animateColorAsState(
+        if (connected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        label = "deviceConnectButtonContent",
+    )
+    FloatingNavigationButton(
+        onClick = onClick,
+        icon = MetrolistIcons.Outlined.Devices,
+        contentDescription =
+            followedDeviceName?.let { stringResource(Res.string.device_connect_playing_on, it) }
+                ?: stringResource(Res.string.device_connect_picker_title),
+        containerColor = containerColor,
+        contentColor = contentColor,
+    )
 }
 
 /** Device icon and name, shown while another device plays the audio. */

@@ -117,7 +117,7 @@ fun MetrolistNavigationScaffold(
     onSearchLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     floatingNavigation: Boolean = false,
-    floatingLeadingContent: @Composable () -> Unit = {},
+    floatingLeadingContent: (@Composable () -> Unit)? = null,
     onFloatingNavigationOccupiedHeightChanged: (Dp) -> Unit = {},
     selectedItemFocusRequester: FocusRequester = FocusRequester.Default,
     bottomExitFocusRequester: FocusRequester = FocusRequester.Default,
