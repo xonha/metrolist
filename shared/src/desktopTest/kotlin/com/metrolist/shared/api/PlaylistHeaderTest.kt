@@ -8,12 +8,52 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlaylistHeaderTest {
+    @Test
+    fun accountKeysRequireTheOwnedPrivateEditHeaderAndMatchingPlaylistId() {
+        // Reduced from sigma67/ytmusicapi tests/data/2024_03_get_playlist.json
+        // at 28e00ddc0fffb69d65656d18af35845d656b3096 (MIT).
+        val id = "PLaZPMsuQNCsWn0iVMtGbaUXO6z-EdZaZm"
+        val editable =
+            """{"editHeader":{"musicPlaylistEditHeaderRenderer":{"title":{"runs":[{"text":"03 Jan 12:09"}]},"description":{"runs":[{"text":"Created by Playlist Generator Bot, @spotify_youtube_playlist_bot"}]},"privacy":"PRIVATE","playlistId":"$id"}}}"""
+        val wrappers =
+            listOf(
+                """{"header":{"musicEditablePlaylistDetailHeaderRenderer":$editable}}""",
+                """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicEditablePlaylistDetailHeaderRenderer":$editable}]}}}}]}}}""",
+            )
+        for (raw in wrappers) {
+            fun parseAccount(
+                json: String,
+                expectedId: String = id,
+            ): DeviceConnectAccountPlaylist =
+                parseDeviceConnectAccountPlaylist(
+                    repositoryJson.decodeFromJsonElement<BrowseResponse>(decodeYouTubeJson(json)),
+                    expectedId,
+                )
+            val privatePlaylist = parseAccount(raw)
+            assertEquals("03 Jan 12:09", privatePlaylist.title)
+            assertEquals("Created by Playlist Generator Bot, @spotify_youtube_playlist_bot", privatePlaylist.description)
+            for (privacy in listOf("PUBLIC", "UNLISTED", "private", "")) {
+                assertFailsWith<IllegalStateException> {
+                    parseAccount(raw.replace("\"PRIVATE\"", "\"$privacy\""))
+                }
+            }
+            assertFailsWith<IllegalStateException> { parseAccount(raw.replace("\"privacy\":\"PRIVATE\",", "")) }
+            assertFailsWith<IllegalStateException> { parseAccount(raw.replace("\"PRIVATE\"", "null")) }
+            assertFailsWith<IllegalStateException> { parseAccount(raw.replace("editHeader", "unrelatedHeader")) }
+            assertFailsWith<IllegalStateException> { parseAccount(raw, "PLdifferent") }
+        }
+        assertFailsWith<IllegalStateException> {
+            parseDeviceConnectAccountPlaylist(BrowseResponse(), id)
+        }
+    }
+
     @Test
     fun publicUserPlaylistKeepsFacepileAndAllStatistics() {
         val playlist = parse(fixture("user"))

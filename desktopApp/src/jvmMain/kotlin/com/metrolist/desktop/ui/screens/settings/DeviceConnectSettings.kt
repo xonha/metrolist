@@ -26,6 +26,9 @@ internal fun rememberDeviceConnectSettingsHost(): DeviceConnectSettingsHost {
         onEnabledChange = { enabled ->
             if (enabled) scope.launch { manager.enable(Unit) } else manager.disable()
         },
+        onAccountLinkEnabledChange = { Settings.shared.deviceConnectAccountLinkEnabled = it },
+        onResetAccountLink = manager::resetAccountLink,
+        onRetry = { scope.launch { manager.restoreIfEnabled(Unit) } },
         onUpdateName = manager::updateDeviceName,
         onRescan = manager::rescan,
         onConnectDirect = manager::connectDirect,

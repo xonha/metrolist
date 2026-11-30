@@ -40,6 +40,7 @@ actual class LocalDeviceServer {
         port: Int,
         onFailure: (Throwable) -> Unit,
         onChannel: suspend (DeviceChannel) -> Unit,
+        onAccountChannel: (suspend (DeviceChannel) -> Unit)?,
     ): Int {
         stop()
         val currentGeneration = synchronized(lock) { ++generation }
@@ -56,7 +57,8 @@ actual class LocalDeviceServer {
                 developmentMode = false
                 watchPaths = emptyList()
                 module {
-                    install(WebSockets) { maxFrameSize = DEVICE_CONNECT_MAX_FRAME_BYTES }
+                    // Account encryption wraps bounded protocol frames in a base64 envelope.
+                    install(WebSockets) { maxFrameSize = 2 * DEVICE_CONNECT_MAX_FRAME_BYTES }
                     routing {
                         webSocket("/connect") {
                             val channel = ServerDeviceChannel(this)
@@ -65,6 +67,16 @@ actual class LocalDeviceServer {
                                 return@webSocket
                             }
                             onChannel(channel)
+                        }
+                        if (onAccountChannel != null) {
+                            webSocket("/account-connect") {
+                                val channel = ServerDeviceChannel(this)
+                                if (!isDeviceConnectAllowedClientAddress(channel.remoteHost)) {
+                                    channel.close()
+                                    return@webSocket
+                                }
+                                onAccountChannel(channel)
+                            }
                         }
                     }
                 }
