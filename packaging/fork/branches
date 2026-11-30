@@ -1,4 +1,4 @@
-# Feature branches merged into fork-main, in order, on top of fork/base.
+# Feature branches merged into main, in order, on top of fork/base.
 # Remove a line to drop a feature from the next sync.
 feat/player-bottom-controls
 feat/player-button-customization
