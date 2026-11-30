@@ -10,5 +10,7 @@ export KEY_ALIAS=${KEY_ALIAS:-androiddebugkey}
 export KEY_PASSWORD=${KEY_PASSWORD:-android}
 test -f "$KEYSTORE_PATH"
 
-./gradlew :androidApp:assembleRelease
+# The commit as build metadata makes the app follow this fork's nightly release for updates.
+version=$(sed -n 's/^appVersion=//p' gradle.properties)
+./gradlew :androidApp:assembleRelease -PappVersion="${version%%+*}+$(git rev-parse --short=7 HEAD)"
 ls -1 "$PWD"/androidApp/build/outputs/apk/release/*.apk

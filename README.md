@@ -28,13 +28,17 @@ sudo pacman -U ./metrolist-omarchy-bin-14.0.1-2-x86_64.pkg.tar.zst
 
 Use the downloaded filename when installing a newer version. If `metrolist-desktop-bin` or `metrolist-git` is installed, pacman asks to replace it.
 
-## Publish an Arch package
+## Publish a release
 
-Tag a `main` commit as `arch-<version>-<pkgrel>`, where `<version>` is `appVersion` from `gradle.properties`, and push the tag. Increase `<pkgrel>` for each new build of the same version. [Release Arch package](https://github.com/xonha/metrolist/actions/workflows/arch-release.yml) builds the package and publishes it as a GitHub release.
+Tag a `main` commit as `arch-<version>-<pkgrel>`, where `<version>` is `appVersion` from `gradle.properties`, and push the tag. Increase `<pkgrel>` for each new build of the same version. [Release fork packages](https://github.com/xonha/metrolist/actions/workflows/arch-release.yml) builds the Arch package and the Android APK and publishes both as a GitHub release. It also replaces the APK on the `nightly` release, which the Android updater follows.
+
+The APK is signed with the key from the `KEYSTORE_PATH` (base64 keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets. Last.fm uses the `LASTFM_API_KEY` and `LASTFM_SECRET` secrets.
 
 ## Android build
 
-`packaging/fork/android-release.sh` builds a release APK signed with the build machine's Android debug key, so it installs over the previous personal build without losing data. Copy the APK to the phone or install it with `adb install -r`.
+Install `Metrolist.apk` from a release. Its version carries the commit as build metadata, such as `14.0.1+abc1234`, so the in-app updater follows this fork's `nightly` release and offers each new build.
+
+`packaging/fork/android-release.sh` builds the same kind of APK locally, signed with the build machine's Android debug key, which is also the release key. It installs over the personal build without losing data. Copy the APK to the phone or install it with `adb install -r`.
 
 ## Build from source
 
