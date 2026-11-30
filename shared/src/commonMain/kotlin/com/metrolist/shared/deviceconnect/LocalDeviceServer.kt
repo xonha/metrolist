@@ -14,6 +14,7 @@ expect class LocalDeviceServer() {
         port: Int,
         onFailure: (Throwable) -> Unit,
         onChannel: suspend (DeviceChannel) -> Unit,
+        onAccountChannel: (suspend (DeviceChannel) -> Unit)? = null,
     ): Int
 
     fun stop()

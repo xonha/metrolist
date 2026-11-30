@@ -4,7 +4,7 @@
 
 Device Connect uses authenticated encrypted JSON under `shared/src/commonMain/kotlin/com/metrolist/shared/deviceconnect/`. It does not use Listen Together protobufs. The audible target owns playback; controllers send commands and display state.
 
-Android and desktop expose it in Integrations and the player device picker. It defaults off. Disabling stops discovery, listeners, sessions and retries without deleting paired devices. iOS does not expose it because its cryptography is unimplemented.
+Android and desktop expose it in Integrations and the player device picker. Manual pairing defaults off. Disabling both modes stops discovery, listeners, sessions and retries without deleting paired devices. iOS does not expose it because its cryptography is unimplemented.
 
 Connection and pairing changes update the open settings page. Activate a paired device's row to forget it, including with a TV remote. Choose the playback target in the player device picker; pairing alone does not move audio.
 
@@ -14,6 +14,16 @@ Desktop renews mDNS sessions every 10 minutes, closing the old sockets and liste
 
 Desktop opens at most one IPv4 and one IPv6 mDNS instance per LAN interface, preferring ULA over link-local IPv6. It excludes virtual, tunnel and peer-to-peer adapters. Each instance has a separate host and service name, including its address family. An incomplete record gets one fallback TXT lookup per service appearance. Later TXT updates still arrive through JmDNS's collector.
 
+## Account linking
+
+Account linking connects Android and desktop devices signed in to the same account on the same LAN without a pairing approval. It defaults on and has its own switch; manual pairing keeps its own switch and approval flow. Turning off both stops discovery, listeners and sessions. There is no relay: peers on different networks never connect.
+
+The shared secret is a random 32-byte key in a playlist description, after the prefix `metrolist-device-connect-account-v1/key/`. The prefix identifies the playlist; playlists with matching titles but no prefix belong to the user and are ignored. New playlists are named `Metrolist`, or `metrolist-device-connect` when the user already has a playlist named `Metrolist`. Playlists created with the old title are renamed. The library shows the playlist with its own cover. It is created with `PRIVATE` privacy, and every read and write first verifies the owner-only edit header reports `PRIVATE`; any other state fails closed. Google and anyone with access to the account can read the key. The key is cached in secure settings, excluded from backups and cleared when credentials or the account change. Devices refresh it every 10 minutes. When two devices create playlists concurrently, all converge on the smallest playlist ID. An empty playlist is only initialized by the device that created it; any other empty or malformed key requires an explicit reset.
+
+Discovery advertises a random alias and a tag derived from the key that changes every 10 minutes. It omits the device name, type and stable ID. Account peers connect on `/account-connect` and complete a mutual key proof bound to both roles and fresh nonces before any Device Connect frame; all later frames, including HELLO, are encrypted with per-direction keys from that proof. The inner protocol keeps its ephemeral ECDH session keys. A wrong key closes the socket before any device or playback data is sent. Outgoing account attempts are bounded to two at a time and 20 seconds each, including the HTTP upgrade, and the client does not follow redirects.
+
+Reset rotates the key on every marker playlist. It is not selective revocation: peers keep the old key until their next refresh, and any device with account access can fetch the new key. A newly authenticated account device shows an in-app snackbar.
+
 ## Direct connections
 
 Connect by IP address accepts the listener's current ephemeral port with `IPv4:port` or `[IPv6]:port`. It supports private IPv4, shared IPv4 space `100.64.0.0/10` and local IPv6. Public addresses and hostnames are blocked. Multicast discovery is unnecessary, but the firewall/VPN must permit peer traffic. Re-enter the endpoint after losing a manual connection.
@@ -22,7 +32,7 @@ The same identity handshake, pairing proofs and encryption apply. A default play
 
 ## Trust and playback ownership
 
-Pairing is mutual and non-transitive. Each new pair needs approval, even within one account. Code-capable peers compare and approve the same code on both devices within a monotonic five-minute deadline. The account fingerprint is a discovery filter, not authorization.
+Pairing is mutual and non-transitive. Each new manual pair needs approval, even within one account. Account linking authenticates with the account key instead; see [Account linking](#account-linking). Code-capable peers compare and approve the same code on both devices within a monotonic five-minute deadline. The account fingerprint is a discovery filter, not authorization.
 
 Before transferring to a new target, release existing controllers. They retain paused queues and must connect directly to that target. Release messages apply only to their matching session. Pull-back replies must match the controller's current session in both the message and playback snapshot, so delayed replies cannot end a newer transfer to the same target.
 
@@ -58,7 +68,7 @@ Normalize personal sync IDs `||account-id` to `account-id` and channel IDs `chan
 
 Login retains a valid identity extracted from the WebView. If it is missing, account discovery may recover the identity from exactly one account; multiple accounts require selection. Windows uses the helper credentials for discovery before validating and saving the selected account. An empty selectable list after helper login may reuse its validated identity.
 
-Unresolved account IDs cannot pair. Exchange the `resolved` flag without an account proof so peers can show identity recovery instead of a false account mismatch. Obtain fresh account identity by signing in and selecting the same channel. Never guess a channel or allow unresolved identities. Genuine mismatches stay blocked.
+Unresolved account IDs cannot manually pair. Exchange the `resolved` flag without an account proof so peers can show identity recovery instead of a false account mismatch. Obtain fresh account identity by signing in and selecting the same channel. Never guess a channel or allow unresolved identities. Genuine mismatches stay blocked.
 
 ## Verification
 

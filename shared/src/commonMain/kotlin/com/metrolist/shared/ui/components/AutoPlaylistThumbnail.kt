@@ -24,6 +24,7 @@ const val AUTO_PLAYLIST_ICON_DOWNLOADED = "auto_playlist_icon_downloaded"
 const val AUTO_PLAYLIST_ICON_TOP100 = "auto_playlist_icon_top100"
 const val AUTO_PLAYLIST_ICON_UPLOADED = "auto_playlist_icon_uploaded"
 const val AUTO_PLAYLIST_ICON_CACHED = "auto_playlist_icon_cached"
+const val AUTO_PLAYLIST_ICON_DEVICE_LINK = "auto_playlist_icon_device_link"
 
 fun String?.isAutoPlaylistIcon(): Boolean = this?.startsWith(AUTO_PLAYLIST_ICON_PREFIX) == true
 
@@ -97,6 +98,10 @@ private fun autoPlaylistIconStyle(iconIdentifier: String?): Triple<ImageVector, 
                 colorScheme.onTertiaryContainer,
                 colorScheme.tertiaryContainer,
             )
+        }
+
+        AUTO_PLAYLIST_ICON_DEVICE_LINK -> {
+            Triple(MetrolistIcons.Outlined.AccountTree, colorScheme.onTertiaryContainer, colorScheme.tertiaryContainer)
         }
 
         AUTO_PLAYLIST_ICON_CACHED -> {
