@@ -1753,6 +1753,12 @@
     <string name="player_actions_at_bottom">Player actions at the bottom</string>
     <!-- Translators: Supporting text beneath the player actions at the bottom option. -->
     <string name="player_actions_at_bottom_description">Move collapse, cast and video into the bottom controls, within reach of your thumb</string>
+    <!-- Translators: Settings page for configuring the buttons in the bottom row of the player. -->
+    <string name="player_bottom_buttons">Player buttons</string>
+    <string name="player_bottom_buttons_description">Choose the order and visibility of the buttons at the bottom of the player.</string>
+    <string name="player_bottom_buttons_preview_description">Some buttons appear only when available. Buttons that do not fit move to the overflow menu.</string>
+    <string name="player_bottom_buttons_preview_empty">No buttons to preview.</string>
+    <string name="player_bottom_button_reorder">Reorder %1$s</string>
     <!-- Translators: Option or section label for artwork in the settings. -->
     <string name="artwork">Artwork</string>
     <!-- Translators: Heading for artwork in the Apple Music playlist import. -->
