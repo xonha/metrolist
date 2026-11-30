@@ -1,0 +1,7 @@
+# Feature branches merged into fork-main, in order, on top of fork/base.
+# Remove a line to drop a feature from the next sync.
+feat/player-bottom-controls
+feat/player-button-customization
+feat/device-connect-account-link
+feat/device-connect-auto-follow
+feat/library-history-button
