@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +66,7 @@ import com.metrolist.shared.generated.resources.device_connect_pair_hint
 import com.metrolist.shared.generated.resources.disconnect_cast
 import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.listen_together_connected
+import com.metrolist.shared.generated.resources.listen_together_join_with_code
 import com.metrolist.shared.generated.resources.listen_together_nearby
 import com.metrolist.shared.generated.resources.listen_together_nearby_room
 import com.metrolist.shared.generated.resources.listen_together_start_jam
@@ -313,10 +315,15 @@ private fun ListenTogetherDevices(section: ListenTogetherDeviceSection) {
             }
         }
     }
-    FilledTonalButton(onClick = section.onStart, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
-        Icon(MetrolistIcons.Outlined.Group, null, Modifier.size(ButtonDefaults.IconSize))
-        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(stringResource(Res.string.listen_together_start_jam))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = section.onStart, modifier = Modifier.weight(1f), shapes = ButtonDefaults.shapes()) {
+            Icon(MetrolistIcons.Outlined.Group, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(Res.string.listen_together_start_jam), maxLines = 1)
+        }
+        OutlinedButton(onClick = section.onOpen, modifier = Modifier.weight(1f), shapes = ButtonDefaults.shapes()) {
+            Text(stringResource(Res.string.listen_together_join_with_code), maxLines = 1)
+        }
     }
 }
 

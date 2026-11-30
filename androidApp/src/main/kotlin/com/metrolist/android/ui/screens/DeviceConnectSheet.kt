@@ -30,6 +30,7 @@ import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.settings.Settings
@@ -45,8 +46,10 @@ fun PlayerDeviceConnectSheet(
     onDismissRequest: () -> Unit,
     onNavigateToIntegrations: () -> Unit,
     onNavigateToListenTogether: () -> Unit,
+    fallbackPlayerConnection: PlayerConnection? = null,
 ) {
-    val playerConnection = LocalPlayerConnection.current
+    // The navigation bar opens this sheet outside the player connection provider.
+    val playerConnection = LocalPlayerConnection.current ?: fallbackPlayerConnection
     val castState = playerConnection?.castState?.collectAsState()?.value ?: CastState()
     val castDevices =
         playerConnection

@@ -458,6 +458,7 @@ class AndroidPlayerPlatform(
         onDismissRequest = onDismiss,
         onNavigateToIntegrations = onNavigateToIntegrations,
         onNavigateToListenTogether = onNavigateToListenTogether,
+        fallbackPlayerConnection = playerConnection,
     )
 
     @Composable
