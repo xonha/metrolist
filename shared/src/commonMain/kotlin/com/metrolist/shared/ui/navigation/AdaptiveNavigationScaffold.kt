@@ -192,7 +192,6 @@ val NavigationSuiteType.isShortNavigationBar: Boolean
 fun currentAdaptiveLayout(
     formFactor: AdaptiveFormFactor,
     forceBottomNavBar: Boolean = false,
-    slimNavBar: Boolean = true,
 ): AdaptiveLayout {
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     return calculateAdaptiveLayout(
@@ -200,7 +199,6 @@ fun currentAdaptiveLayout(
         windowSizeClass = adaptiveInfo.windowSizeClass,
         isTabletop = adaptiveInfo.windowPosture.isTabletop,
         forceBottomNavBar = forceBottomNavBar,
-        slimNavBar = slimNavBar,
     )
 }
 
@@ -210,14 +208,12 @@ internal fun calculateAdaptiveLayout(
     minHeightDp: Int,
     isTabletop: Boolean = false,
     forceBottomNavBar: Boolean = false,
-    slimNavBar: Boolean = true,
 ): AdaptiveLayout =
     calculateAdaptiveLayout(
         formFactor = formFactor,
         windowSizeClass = WindowSizeClass(minWidthDp, minHeightDp),
         isTabletop = isTabletop,
         forceBottomNavBar = forceBottomNavBar,
-        slimNavBar = slimNavBar,
     )
 
 internal fun calculateAdaptiveLayout(
@@ -225,7 +221,6 @@ internal fun calculateAdaptiveLayout(
     windowSizeClass: WindowSizeClass,
     isTabletop: Boolean = false,
     forceBottomNavBar: Boolean = false,
-    slimNavBar: Boolean = true,
 ): AdaptiveLayout {
     val widthBreakpoint = AdaptiveWidthBreakpoint.of(windowSizeClass.minWidthDp.dp)
     val heightBreakpoint = AdaptiveHeightBreakpoint.of(windowSizeClass.minHeightDp.dp)
@@ -281,12 +276,7 @@ internal fun calculateAdaptiveLayout(
         heightBreakpoint = heightBreakpoint,
         recommendedPaneCount = recommendedPaneCount,
         maximumPaneCount = maximumPaneCount,
-        navigationSuiteType =
-            if (navigationSuiteType.isNavigationBar && !slimNavBar) {
-                NavigationSuiteType.NavigationBar
-            } else {
-                navigationSuiteType
-            },
+        navigationSuiteType = navigationSuiteType,
     )
 }
 

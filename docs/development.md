@@ -117,11 +117,11 @@ Android requires a second completed Back within two seconds to exit from the sta
 
 Appearance settings offer Home, Search, Library, Tracks, Favorites, Artists, Albums and Playlists as launch destinations on Android and desktop. Favorites opens the liked-song collection above Library in the navigation stack. Launching a library filter starts with that filter; restoration within a running session keeps the current destination.
 
-Slim bottom navigation hides every tab label, including the selected tab, and uses a 56 dp content height above system insets. Screen readers keep each tab's name and selected state. Wide navigation rails keep their labels.
+Where a bottom bar stays attached (TV, cars and the Android desktop caption), it hides every tab label, including the selected tab, and uses a 56 dp content height above system insets. Screen readers keep each tab's name and selected state. Wide navigation rails keep their labels.
 
 ## Adaptive layout
 
-Layouts follow Material 3 breakpoints: compact below 600 dp, medium from 600 dp, expanded from 840 dp, large from 1200 dp and extra-large from 1600 dp, with compact height below 480 dp. `calculateAdaptiveLayout` in `AdaptiveNavigationScaffold.kt` picks the navigation for Android, desktop and iOS from the window's breakpoints, not its orientation. Compact widths get a bottom bar. Tabletop posture keeps a bar on the flat half. Every other width, including a short landscape phone, gets a rail. Force bottom navigation and slim navigation apply on top of that choice.
+Layouts follow Material 3 breakpoints: compact below 600 dp, medium from 600 dp, expanded from 840 dp, large from 1200 dp and extra-large from 1600 dp, with compact height below 480 dp. `calculateAdaptiveLayout` in `AdaptiveNavigationScaffold.kt` picks the navigation for Android, desktop and iOS from the window's breakpoints, not its orientation. Compact widths get a bottom bar. Tabletop posture keeps a bar on the flat half. Every other width, including a short landscape phone, gets a rail. Force bottom navigation applies on top of that choice. Phones and tablets show the bottom bar and the top bar as floating elements; TV, cars and the Android desktop caption keep attached bars.
 
 Screens read the breakpoint of their own container with `Dp.widthBreakpoint`, so a screen inside a pane or beside a rail lays out for the width it actually has. Avoid raw dp thresholds for layout changes; component fit checks, such as whether a search field has room for its wide variant, may keep their own sizes. `ContentMaxWidth` caps wide content at 1400 dp.
 
