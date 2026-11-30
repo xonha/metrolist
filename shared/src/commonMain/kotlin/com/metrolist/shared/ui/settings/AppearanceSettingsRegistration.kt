@@ -454,27 +454,6 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     selectedChoiceId = normalized,
                     description = stringResource(Res.string.settings_initial_tab_summary),
                 ) { settings.updateDefaultOpenTab(it) }
-                switch(
-                    id = "slimNavigation",
-                    title = stringResource(Res.string.appearance_slim_bottom_nav),
-                    description = stringResource(Res.string.appearance_slim_bottom_nav_description),
-                    checked = settings.slimNavBar,
-                    enabled = !settings.floatingNavBar,
-                ) { settings.slimNavBar = it }
-                switch(
-                    id = "floatingNavigation",
-                    title = stringResource(Res.string.appearance_floating_bottom_nav),
-                    description = stringResource(Res.string.appearance_floating_bottom_nav_description),
-                    checked = settings.floatingNavBar,
-                ) { settings.floatingNavBar = it }
-                if (host.platform == SettingsPlatform.ANDROID) {
-                    switch(
-                        id = "floatingTopBar",
-                        title = stringResource(Res.string.appearance_floating_top_bar),
-                        description = stringResource(Res.string.appearance_floating_top_bar_description),
-                        checked = settings.floatingTopBar,
-                    ) { settings.floatingTopBar = it }
-                }
                 if (host.platform == SettingsPlatform.ANDROID) {
                     switch(
                         id = "forceBottomNavBar",
