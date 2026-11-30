@@ -1,4 +1,4 @@
-name: Release Arch package
+name: Release fork packages
 
 on:
   push:
@@ -81,8 +81,91 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  android:
+    if: startsWith(github.ref, 'refs/tags/arch-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # The commit as build metadata makes the app follow this fork's nightly release for updates.
+      - name: Add the commit as build metadata
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          echo "value=${version%%+*}+${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Temurin JDK 25
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools
+
+      - name: Prepare Android signing
+        id: signing
+        uses: ./.github/actions/prepare-android-signing
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Require Android signing
+        if: steps.signing.outputs.signing_available != 'true'
+        run: |
+          echo "Android signing secrets are required" >&2
+          exit 1
+
+      - name: Build Android APK
+        shell: bash
+        env:
+          ORG_GRADLE_PROJECT_appVersion: ${{ steps.version.outputs.value }}
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: |
+          set -euo pipefail
+          # Credentials are read at configuration time, so keep them out of the configuration cache.
+          ./gradlew :androidApp:assembleRelease --no-daemon --no-configuration-cache \
+            -x :androidApp:lintVitalRelease
+
+      - name: Collect and verify APK
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          python3 scripts/collect_android_apks.py androidApp/build/outputs/apk/release dist "$APP_VERSION" release
+          apksigners=("$ANDROID_HOME"/build-tools/*/apksigner)
+          "${apksigners[-1]}" verify --print-certs dist/Metrolist.apk
+          cd dist
+          sha256sum -- Metrolist.apk > SHA256SUMS
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android
+          path: dist/
+          if-no-files-found: error
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+
   publish:
-    needs: package
+    needs: [package, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -91,23 +174,67 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: arch-x86_64
-          path: dist
+          path: artifacts/arch
+
+      - name: Download verified APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android
+          path: artifacts/android
+
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd artifacts/arch && sha256sum -c SHA256SUMS)
+          (cd artifacts/android && sha256sum -c SHA256SUMS)
+          shopt -s nullglob
+          packages=(artifacts/arch/metrolist-omarchy-bin-*-x86_64.pkg.tar.zst)
+          test "${#packages[@]}" -eq 1
+          mkdir dist
+          cp "${packages[0]}" artifacts/android/Metrolist.apk dist/
+          cd dist
+          sha256sum -- * > SHA256SUMS
 
       - name: Publish GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          APP_VERSION: ${{ needs.android.outputs.version }}
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -c SHA256SUMS
           shopt -s nullglob
           packages=(metrolist-omarchy-bin-*-x86_64.pkg.tar.zst)
           test "${#packages[@]}" -eq 1
           version=${packages[0]#metrolist-omarchy-bin-}
           version=${version%-x86_64.pkg.tar.zst}
-          gh release create "arch-$version" "${packages[0]}" SHA256SUMS \
+          gh release create "arch-$version" "${packages[0]}" Metrolist.apk SHA256SUMS \
             --verify-tag \
-            --title "Metrolist for Arch $version" \
-            --notes "Prebuilt x86_64 Arch package from this fork. Install or upgrade with \`sudo pacman -U ${packages[0]}\`. The package conflicts with metrolist-desktop-bin and metrolist-git."
+            --title "Metrolist $version" \
+            --notes "Prebuilt x86_64 Arch package and Android APK ($APP_VERSION) from this fork. Install or upgrade the desktop app with \`sudo pacman -U ${packages[0]}\`; the package conflicts with metrolist-desktop-bin and metrolist-git. Metrolist.apk is signed with this fork's key and installs over earlier builds of this fork."
+
+      # The Android updater reads the nightly release and matches the built commit through target_commitish.
+      - name: Publish nightly release for the Android updater
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view nightly --json assets --jq '.assets[].name' > "$RUNNER_TEMP/old-nightly-assets.txt"; then
+            gh release edit nightly --draft --prerelease --latest=false
+            while IFS= read -r asset; do
+              gh release delete-asset nightly "$asset" --yes
+            done < "$RUNNER_TEMP/old-nightly-assets.txt"
+          else
+            gh release create nightly --target "$GITHUB_SHA" \
+              --title "Metrolist Nightly" --draft --prerelease --latest=false --notes ""
+          fi
+          gh release upload nightly dist/Metrolist.apk --clobber
+          gh release edit nightly --target "$GITHUB_SHA" \
+            --title "Metrolist Nightly" \
+            --notes "Version $APP_VERSION, built from [$GITHUB_SHA](https://github.com/$GH_REPO/commit/$GITHUB_SHA) for the in-app updater. Download releases from the arch-* tags." \
+            --draft=false --prerelease --latest=false
