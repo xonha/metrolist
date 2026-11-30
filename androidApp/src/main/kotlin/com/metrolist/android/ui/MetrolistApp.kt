@@ -747,6 +747,10 @@ fun MetrolistApp(
                     showDeviceConnectSheet = false
                     navigator.navigate(Screen.Integrations)
                 },
+                onNavigateToListenTogether = {
+                    showDeviceConnectSheet = false
+                    navigator.navigate(Screen.ListenTogether)
+                },
             )
         }
         val playerViewModel: PlayerViewModel = koinInject()

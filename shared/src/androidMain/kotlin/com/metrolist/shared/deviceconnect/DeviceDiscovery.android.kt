@@ -29,7 +29,9 @@ actual class DeviceDiscoveryController actual constructor(
     onError: (message: String, throwable: Throwable?) -> Unit,
     onClosed: () -> Unit,
     onFailure: () -> Unit,
+    serviceType: String,
 ) {
+    private val discoveryServiceType = serviceType
     private val ctx = context as Context
     private val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
     private var localDeviceId = Settings_shared.deviceConnectDeviceId
@@ -62,14 +64,15 @@ actual class DeviceDiscoveryController actual constructor(
         port: Int,
         deviceType: DeviceConnectDeviceType,
         accountTag: String,
+        extraTxt: Map<String, String>,
     ) {
         localDeviceId = deviceId
         val info =
             NsdServiceInfo().apply {
                 serviceName = if (accountTag.isNotEmpty()) "metrolist-$deviceId" else "metrolist-$deviceId-$serviceInstanceId"
-                serviceType = DeviceConnectManager.SERVICE_TYPE
+                serviceType = discoveryServiceType
                 setPort(port)
-                deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType, accountTag).forEach(::setAttribute)
+                (deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType, accountTag) + extraTxt).forEach(::setAttribute)
             }
         lateinit var listener: NsdManager.RegistrationListener
         lateinit var shutdown: AndroidNsdShutdownBarrier
@@ -211,9 +214,9 @@ actual class DeviceDiscoveryController actual constructor(
             discoveryListener = listener
             discoveryShutdown = shutdown
         }
-        Logger.i(TAG, "mDNS discover ${DeviceConnectManager.SERVICE_TYPE} sdk=${Build.VERSION.SDK_INT}")
+        Logger.i(TAG, "mDNS discover $discoveryServiceType sdk=${Build.VERSION.SDK_INT}")
         try {
-            nsd.discoverServices(DeviceConnectManager.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            nsd.discoverServices(discoveryServiceType, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (error: Throwable) {
             finishDiscovery(listener, shutdown)
             throw error
@@ -335,7 +338,8 @@ actual class DeviceDiscoveryController actual constructor(
         val deviceName = deviceConnectNameFromTxtRecord { attr(service, it) }
         val deviceType = deviceConnectTypeFromTxtRecord { attr(service, it) }
         val accountTag = attr(service, DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY).orEmpty()
-        val device = DiscoveredDevice(service.serviceName, deviceId, deviceName, host, service.port, deviceType, accountTag)
+        val roomCode = attr(service, LISTEN_TOGETHER_ROOM_CODE_TXT_KEY)
+        val device = DiscoveredDevice(service.serviceName, deviceId, deviceName, host, service.port, deviceType, accountTag, roomCode)
         synchronized(discoveryLock) {
             if (
                 !discovering ||

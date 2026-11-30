@@ -21,6 +21,7 @@ import com.metrolist.shared.generated.resources.listen_together_debug_clip_label
 import com.metrolist.shared.generated.resources.listen_together_debug_link_copied
 import com.metrolist.shared.generated.resources.listen_together_debug_upload_failed
 import com.metrolist.shared.generated.resources.listen_together_debug_uploading
+import com.metrolist.shared.generated.resources.listen_together_invite
 import com.metrolist.shared.generated.resources.listen_together_share_logs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -47,12 +48,21 @@ fun ListenTogetherScreen(
     val linkCopiedMessage = stringResource(Res.string.listen_together_debug_link_copied)
     val uploadFailedMessage = stringResource(Res.string.listen_together_debug_upload_failed)
     val clipLabel = stringResource(Res.string.listen_together_debug_clip_label)
+    val inviteTitle = stringResource(Res.string.listen_together_invite)
     SharedListenTogetherScreen(
         initialRoomCode = initialRoomCode,
         manager = manager,
         onNavigateBack = onNavigateBack,
         onNavigateToSettings = onNavigateToSettings,
         onCopyText = { label, text -> context.copyToClipboard(label, text, copiedMessage) },
+        onShareText = { link ->
+            val shareIntent =
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, link)
+                }
+            context.startActivitySafely(Intent.createChooser(shareIntent, inviteTitle))
+        },
         onEventMessage = { message, isFailure ->
             Toast.makeText(context, message, if (isFailure) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
         },

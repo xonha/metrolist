@@ -49,7 +49,15 @@ Custom servers have an Edit server details action for a local name and maintaine
 
 The master switch defaults on. Disabling it disconnects, cancels requests/retries and clears the saved room session. It blocks creation, joining, restore and invitation entry. Re-enabling does not rejoin. The Integrations setting remains available.
 
-Settings and server management require the switch but not a username. Creating or joining requires a username. Guest preferences do not change the active host's moderation rules. On Android, guest-lock reads must not construct the manager; [playback binding](android-startup.md#service-binding) happens on demand.
+Settings and server management require the switch but not a username. Creating or joining without a saved username uses the default name described in [Starting and joining](#starting-and-joining). Guest preferences do not change the active host's moderation rules. On Android, guest-lock reads must not construct the manager; [playback binding](android-startup.md#service-binding) happens on demand.
+
+## Starting and joining
+
+The entry screen starts a room with one button, lists nearby rooms and reveals a code field on request. Without a saved username, a room uses the YouTube account name, then the channel handle, then the Device Connect name or the system device name. The fallback is not saved, so signing in later changes it. Hosts approve joins and song suggestions automatically by default; the Listen Together settings switch either back to manual approval.
+
+While hosting, Android and desktop advertise the room code and host name over mDNS as `_metrolist-jam._tcp`, with a placeholder port because guests never connect to the host. They browse that service only while the entry screen or the player device picker is open. Joining a nearby room goes through the room server like a typed code. This works with Device Connect off, but Android 17 needs the local network permission. iOS neither advertises nor browses. The device picker can start a room, which opens the Listen Together screen, and shows the current room while in one.
+
+The room screen's Invite friends button opens the Android share sheet with the room link; desktop copies the link.
 
 ## Invitation links
 

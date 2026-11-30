@@ -1725,9 +1725,6 @@ class ListenTogetherManagerLifecycleTest {
             try {
                 manager.setServerUrl("wss://127.0.0.1:$port/ws")
                 val invitedCode = "ROOM1234"
-                assertFalse(manager.joinRoom(invitedCode))
-                assertFalse(manager.hasActiveOrPendingRoom)
-                assertEquals(0, requests.value)
                 manager.setUsername("Listener")
                 manager.setGuestRoomStateForTesting()
                 assertFalse(manager.joinRoom(invitedCode))

@@ -2563,6 +2563,10 @@ fun PlayerScreen(
                                 showDeviceConnectSheet = false
                                 onNavigateToIntegrations()
                             },
+                            onNavigateToListenTogether = {
+                                showDeviceConnectSheet = false
+                                onNavigateToListenTogether()
+                            },
                         )
                     }
 

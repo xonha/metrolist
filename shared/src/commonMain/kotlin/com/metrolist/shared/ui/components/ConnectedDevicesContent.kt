@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +22,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,7 +63,11 @@ import com.metrolist.shared.generated.resources.device_connect_enable
 import com.metrolist.shared.generated.resources.device_connect_grant_permission
 import com.metrolist.shared.generated.resources.device_connect_pair_hint
 import com.metrolist.shared.generated.resources.disconnect_cast
+import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.listen_together_connected
+import com.metrolist.shared.generated.resources.listen_together_nearby
+import com.metrolist.shared.generated.resources.listen_together_nearby_room
+import com.metrolist.shared.generated.resources.listen_together_start_jam
 import com.metrolist.shared.generated.resources.no_compatible_devices
 import com.metrolist.shared.generated.resources.no_device_connected
 import com.metrolist.shared.generated.resources.no_device_found
@@ -70,6 +76,7 @@ import com.metrolist.shared.generated.resources.none
 import com.metrolist.shared.generated.resources.scrobble_connecting
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.listentogether.ListenTogetherDeviceSection
 import com.metrolist.shared.ui.utils.toPolygonShape
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import org.jetbrains.compose.resources.stringResource
@@ -89,6 +96,7 @@ fun ConnectedDevicesContent(
     permissionRequired: Boolean = false,
     onOpenIntegrations: (() -> Unit)? = null,
     closeButtonModifier: Modifier = Modifier,
+    listenTogether: ListenTogetherDeviceSection? = null,
 ) {
     val activeCast = castState.device.takeIf { Settings.shared.castEnabled && castState.status != CastConnectionStatus.DISCONNECTED }
     val availableCast = devices.filter { Settings.shared.castEnabled && it.id != activeCast?.id }
@@ -116,6 +124,7 @@ fun ConnectedDevicesContent(
                 Icon(MetrolistIcons.Outlined.Close, stringResource(Res.string.close))
             }
         }
+        listenTogether?.let { ListenTogetherDevices(it) }
         if (empty) {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 20.dp),
@@ -271,6 +280,43 @@ fun ConnectedDevicesContent(
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ListenTogetherDevices(section: ListenTogetherDeviceSection) {
+    DeviceSectionTitle(stringResource(Res.string.listen_together))
+    val roomCode = section.roomCode
+    if (roomCode != null) {
+        ConnectedDeviceRow(
+            name = stringResource(Res.string.listen_together),
+            subtitle = roomCode.chunked(4).joinToString(" "),
+            icon = MetrolistIcons.Outlined.Group,
+            index = 0,
+            count = 1,
+            onClick = section.onOpen,
+        )
+        return
+    }
+    if (section.nearbyRooms.isNotEmpty()) {
+        val nearbyLabel = stringResource(Res.string.listen_together_nearby)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            section.nearbyRooms.forEachIndexed { index, room ->
+                ConnectedDeviceRow(
+                    name = stringResource(Res.string.listen_together_nearby_room, room.hostName),
+                    subtitle = nearbyLabel,
+                    icon = MetrolistIcons.Outlined.Group,
+                    index = index,
+                    count = section.nearbyRooms.size,
+                    onClick = { section.onJoin(room.roomCode) },
+                )
+            }
+        }
+    }
+    FilledTonalButton(onClick = section.onStart, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
+        Icon(MetrolistIcons.Outlined.Group, null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(Res.string.listen_together_start_jam))
     }
 }
 
