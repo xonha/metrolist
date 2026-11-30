@@ -27,12 +27,13 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Verify release tag version
+      - name: Verify the tag version and set pkgrel
         shell: bash
         run: |
           version=$(sed -n 's/^appVersion=//p' gradle.properties)
-          revision=$(sed -n 's/^pkgrel=//p' packaging/arch/PKGBUILD)
-          test "$GITHUB_REF_NAME" = "arch-$version-$revision"
+          revision=${GITHUB_REF_NAME#"arch-$version-"}
+          [[ $revision =~ ^[1-9][0-9]*$ ]]
+          sed -i "s/^pkgrel=.*/pkgrel=$revision/" packaging/arch/PKGBUILD
 
       - name: Set up Temurin JDK 25
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
