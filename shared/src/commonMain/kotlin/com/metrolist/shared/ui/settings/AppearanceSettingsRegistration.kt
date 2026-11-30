@@ -25,6 +25,7 @@ import com.metrolist.shared.settings.LibraryGridColumnsRange
 import com.metrolist.shared.settings.MiniPlayerType
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.PlayerBackgroundStyle
+import com.metrolist.shared.settings.PlayerBottomButtons
 import com.metrolist.shared.settings.PlayerThumbnailStyle
 import com.metrolist.shared.settings.PlayerType
 import com.metrolist.shared.settings.Settings
@@ -37,6 +38,7 @@ import com.metrolist.shared.settings.desktopDefaultOpenTabs
 import com.metrolist.shared.settings.isDesktopMac
 import com.metrolist.shared.settings.normalizeDefaultOpenTab
 import com.metrolist.shared.settings.updateDefaultOpenTab
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
@@ -44,6 +46,11 @@ import kotlin.math.roundToInt
 @Composable
 internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSettingsHost) {
     val settings = Settings.shared
+    val showPlayerButtonsSettings =
+        host.platform != SettingsPlatform.DESKTOP &&
+            !LocalIsTv.current &&
+            settings.playerType != PlayerType.CLASSIC &&
+            SettingsPageId.PLAYER_BUTTONS in host.availablePages
     val themeChoices =
         listOf(
             SettingsChoice(
@@ -685,6 +692,14 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                         checked = settings.playerActionsAtBottom,
                         enabled = selectedPlayerType != PlayerType.CLASSIC,
                     ) { settings.playerActionsAtBottom = it }
+                    if (showPlayerButtonsSettings) {
+                        navigation(
+                            id = "playerBottomButtons",
+                            title = stringResource(Res.string.player_bottom_buttons),
+                            destination = SettingsPageId.PLAYER_BUTTONS,
+                            description = stringResource(Res.string.player_bottom_buttons_description),
+                        )
+                    }
                 }
                 if (host.platform != SettingsPlatform.DESKTOP) {
                     switch(
@@ -753,6 +768,29 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
         }
     }
 
+    if (showPlayerButtonsSettings) {
+        page(
+            id = SettingsPageId.PLAYER_BUTTONS,
+            title = stringResource(Res.string.player_bottom_buttons),
+            subtitle = stringResource(Res.string.player_bottom_buttons_description),
+            icon = MetrolistIcons.Outlined.Tune,
+            tone = SettingsTone.ROSE,
+        ) {
+            group("buttons", stringResource(Res.string.drag_to_reorder)) {
+                custom(
+                    id = "playerBottomButtonOrder",
+                    title = stringResource(Res.string.player_bottom_buttons),
+                ) { onSettingValueChanged ->
+                    PlayerBottomButtonsSetting(host.platform, onSettingValueChanged)
+                }
+                action(
+                    id = "resetPlayerBottomButtons",
+                    title = stringResource(Res.string.settings_reset_to_default),
+                    enabled = settings.playerBottomButtons != PlayerBottomButtons.Default,
+                ) { settings.playerBottomButtons = PlayerBottomButtons.Default }
+            }
+        }
+    }
     if (SettingsPageId.PLAYER_ARTWORK in host.availablePages) {
         val resolutionChoices =
             AnimatedCoverResolution.entries.map { resolution ->
