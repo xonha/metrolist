@@ -43,6 +43,9 @@ jobs:
 
       - name: Build Arch package
         shell: bash
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: |
           set -euo pipefail
           useradd --create-home --shell /bin/bash builder
@@ -50,6 +53,7 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE"
           cd packaging/arch
           runuser -u builder -- env -u CI \
+            LASTFM_API_KEY="$LASTFM_API_KEY" LASTFM_SECRET="$LASTFM_SECRET" \
             JAVA_HOME="$JAVA_HOME" PATH="$JAVA_HOME/bin:/usr/bin" \
             GRADLE_OPTS="-Dorg.gradle.java.installations.paths=$JAVA_HOME,/usr/lib/jvm/java-21-openjdk" \
             JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$GITHUB_WORKSPACE/build/arch-tmp" \
