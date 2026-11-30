@@ -1174,6 +1174,8 @@
     <string name="appearance_show_uploaded_playlist">"Uploaded" playlist</string>
     <!-- Translators: Imperative action label for show cached playlist in the Appearance settings. -->
     <string name="appearance_show_cached_playlist">"Cached" playlist</string>
+    <!-- Translators: Label for showing the Device Connect account-link playlist, named Metrolist, in the Appearance settings. -->
+    <string name="appearance_show_device_connect_playlist">"Metrolist" playlist</string>
 
     <!-- Player Settings -->
     <!-- Translators: Heading for player settings in the settings. -->

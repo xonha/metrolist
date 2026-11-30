@@ -644,6 +644,7 @@ class Settings(
     var showTopPlaylist by preference(true)
     var showUploadedPlaylist by preference(true)
     var showCachedPlaylist by preference(true)
+    var showDeviceConnectPlaylist by preference(true)
 
     var songCacheEnabled by preference(false)
     var maxSongCacheSize by preference(1024)
