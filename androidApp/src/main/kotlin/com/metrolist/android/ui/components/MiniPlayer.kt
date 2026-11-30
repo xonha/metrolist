@@ -95,7 +95,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -148,9 +147,7 @@ import com.metrolist.shared.ui.components.BlurredArtworkBackground
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.CrossfadeArtwork
-import com.metrolist.shared.ui.components.DeviceConnectPlayingOn
 import com.metrolist.shared.ui.components.LiveBadge
-import com.metrolist.shared.ui.components.LocalDeviceConnectFollowedDevice
 import com.metrolist.shared.ui.components.MiniPlayerActions
 import com.metrolist.shared.ui.components.PlayerSheetSurface
 import com.metrolist.shared.ui.components.focusOutline
@@ -1120,28 +1117,15 @@ private fun ModernMiniPlayerContent(
                 )
             }
 
-            val followedDevice = LocalDeviceConnectFollowedDevice.current
-            if (followedDevice != null) {
-                DeviceConnectPlayingOn(
-                    deviceName = followedDevice,
-                    color = secondaryContentColor,
-                    style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
-                    iconSize = 12.dp,
-                )
-            } else {
-                Text(
-                    text =
-                        currentSong.artists.joinToString { it.displayName }.takeIf { it.isNotBlank() } ?: stringResource(
-                            Res.string.unknown,
-                        ),
-                    color = secondaryContentColor,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = marqueeModifier,
-                )
-            }
+            Text(
+                text = currentSong.artists.joinToString { it.displayName }.takeIf { it.isNotBlank() } ?: stringResource(Res.string.unknown),
+                color = secondaryContentColor,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = marqueeModifier,
+            )
         }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -1238,26 +1222,14 @@ private fun VintageMiniPlayerContent(
                 )
             }
 
-            val followedDevice = LocalDeviceConnectFollowedDevice.current
-            if (followedDevice != null) {
-                DeviceConnectPlayingOn(
-                    deviceName = followedDevice,
-                    color = secondaryContentColor,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            } else {
-                Text(
-                    text =
-                        currentSong.artists.joinToString { it.displayName }.takeIf { it.isNotBlank() } ?: stringResource(
-                            Res.string.unknown,
-                        ),
-                    color = secondaryContentColor,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = marqueeModifier,
-                )
-            }
+            Text(
+                text = currentSong.artists.joinToString { it.displayName }.takeIf { it.isNotBlank() } ?: stringResource(Res.string.unknown),
+                color = secondaryContentColor,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = marqueeModifier,
+            )
         }
 
         IconButton(

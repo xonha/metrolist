@@ -317,6 +317,7 @@ import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.DISMISSED_ANCHOR
 import com.metrolist.shared.ui.components.DeviceConnectAccountLinkSnackbar
+import com.metrolist.shared.ui.components.DeviceConnectPlayingOnFloatingButton
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.LocalDeviceConnectFollowedDevice
 import com.metrolist.shared.ui.components.LocalDownloadedSongIds
@@ -736,6 +737,16 @@ fun MetrolistApp(
             remember(context, playerConnection, listenTogetherManager) {
                 AndroidPlayerPlatform(context.findActivity(), playerConnection, listenTogetherManager)
             }
+        var showDeviceConnectSheet by remember { mutableStateOf(false) }
+        if (showDeviceConnectSheet) {
+            playerPlatform.DeviceConnectSheet(
+                onDismiss = { showDeviceConnectSheet = false },
+                onNavigateToIntegrations = {
+                    showDeviceConnectSheet = false
+                    navigator.navigate(Screen.Integrations)
+                },
+            )
+        }
         val playerViewModel: PlayerViewModel = koinInject()
         val downloadManager: SongDownloadManager = koinInject()
         val database: MusicDatabase = koinInject()
@@ -1451,6 +1462,12 @@ fun MetrolistApp(
                                 containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
                                 onSearchLongClick = { navigator.navigate(Screen.Recognition) },
                                 floatingNavigation = useFloatingNavBar,
+                                floatingLeadingContent = {
+                                    DeviceConnectPlayingOnFloatingButton(
+                                        deviceName = followedDevice,
+                                        onClick = { showDeviceConnectSheet = true },
+                                    )
+                                },
                                 onFloatingNavigationOccupiedHeightChanged = {
                                     floatingNavBarHeight = it
                                 },
@@ -1909,48 +1926,46 @@ fun MetrolistApp(
                             morphCollapsedContainer = true,
                             collapsedContent = {
                                 if (shouldRenderMiniPlayer) {
-                                    CompositionLocalProvider(LocalDeviceConnectFollowedDevice provides followedDevice) {
-                                        MiniPlayer(
-                                            useDesktopLayout = useDesktopMiniPlayer,
-                                            onExpand = {
-                                                focusManager.clearFocus(force = true)
-                                                keyboardController?.hide()
-                                                focusPlayPauseOnPlayerExpand = false
-                                                playerBottomSheetState.expandSoft()
-                                            },
-                                            onDpadExpand = {
-                                                focusManager.clearFocus(force = true)
-                                                keyboardController?.hide()
-                                                focusPlayPauseOnPlayerExpand = true
-                                                playerBottomSheetState.expandSoft()
-                                            },
-                                            bottomSheetState = playerBottomSheetState,
-                                            cardFocusRequester = miniPlayerFocusRequester,
-                                            modifier =
-                                                Modifier
-                                                    .windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
-                                                    .semantics {
-                                                        customActions =
-                                                            listOf(
-                                                                CustomAccessibilityAction(stopPlaybackLabel) {
-                                                                    playerBottomSheetState.dismiss(playerConnection.prepareDismissal())
-                                                                    true
-                                                                },
-                                                            )
-                                                    }.onPreviewKeyEvent { event ->
-                                                        if (isAndroidTv && event.key == Key.DirectionUp) {
-                                                            event.type == KeyEventType.KeyUp ||
-                                                                contentFocusRequester.requestFocus(FocusDirection.Up)
-                                                        } else {
-                                                            false
-                                                        }
-                                                    }.layout { measurable, constraints ->
-                                                        val start = miniPlayerRailPadding().roundToPx()
-                                                        val child = measurable.measure(constraints.offset(horizontal = -start))
-                                                        layout(child.width + start, child.height) { child.placeRelative(start, 0) }
-                                                    },
-                                        )
-                                    }
+                                    MiniPlayer(
+                                        useDesktopLayout = useDesktopMiniPlayer,
+                                        onExpand = {
+                                            focusManager.clearFocus(force = true)
+                                            keyboardController?.hide()
+                                            focusPlayPauseOnPlayerExpand = false
+                                            playerBottomSheetState.expandSoft()
+                                        },
+                                        onDpadExpand = {
+                                            focusManager.clearFocus(force = true)
+                                            keyboardController?.hide()
+                                            focusPlayPauseOnPlayerExpand = true
+                                            playerBottomSheetState.expandSoft()
+                                        },
+                                        bottomSheetState = playerBottomSheetState,
+                                        cardFocusRequester = miniPlayerFocusRequester,
+                                        modifier =
+                                            Modifier
+                                                .windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
+                                                .semantics {
+                                                    customActions =
+                                                        listOf(
+                                                            CustomAccessibilityAction(stopPlaybackLabel) {
+                                                                playerBottomSheetState.dismiss(playerConnection.prepareDismissal())
+                                                                true
+                                                            },
+                                                        )
+                                                }.onPreviewKeyEvent { event ->
+                                                    if (isAndroidTv && event.key == Key.DirectionUp) {
+                                                        event.type == KeyEventType.KeyUp ||
+                                                            contentFocusRequester.requestFocus(FocusDirection.Up)
+                                                    } else {
+                                                        false
+                                                    }
+                                                }.layout { measurable, constraints ->
+                                                    val start = miniPlayerRailPadding().roundToPx()
+                                                    val child = measurable.measure(constraints.offset(horizontal = -start))
+                                                    layout(child.width + start, child.height) { child.placeRelative(start, 0) }
+                                                },
+                                    )
                                 }
                             },
                         ) {

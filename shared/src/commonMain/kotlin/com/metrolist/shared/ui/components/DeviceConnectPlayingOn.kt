@@ -4,7 +4,14 @@
  */
 package com.metrolist.shared.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +42,8 @@ import com.metrolist.shared.deviceconnect.DeviceConnectManager
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.device_connect_playing_on
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.navigation.FloatingBarGap
+import com.metrolist.shared.ui.navigation.FloatingNavigationButton
 import org.jetbrains.compose.resources.stringResource
 
 /** Name of the device whose playback this device controls through Device Connect, or null while playback is local. */
@@ -49,7 +61,36 @@ fun DeviceConnectManager.followedDeviceName(): String? {
         ?: (devices.pairedDevices + devices.accountLinkedDevices).firstOrNull { it.deviceId == targetId }?.deviceName
 }
 
-/** Device icon and name, replacing a subtitle while another device plays the audio. */
+/**
+ * Primary-colored button beside the floating navigation bar while another device plays the audio; opens the device
+ * picker. It slides in and out with the follow state.
+ */
+@Composable
+fun DeviceConnectPlayingOnFloatingButton(
+    deviceName: String?,
+    onClick: () -> Unit,
+) {
+    // Keep the last name so the exit animation still has a label to announce.
+    var shownName by remember { mutableStateOf(deviceName) }
+    if (deviceName != null && deviceName != shownName) shownName = deviceName
+    AnimatedVisibility(
+        visible = deviceName != null,
+        enter = fadeIn() + expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f), expandFrom = Alignment.Start),
+        exit = fadeOut() + shrinkHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f), shrinkTowards = Alignment.Start),
+    ) {
+        Box(Modifier.padding(end = FloatingBarGap)) {
+            FloatingNavigationButton(
+                onClick = onClick,
+                icon = MetrolistIcons.Outlined.Devices,
+                contentDescription = stringResource(Res.string.device_connect_playing_on, shownName.orEmpty()),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+    }
+}
+
+/** Device icon and name, shown while another device plays the audio. */
 @Composable
 fun DeviceConnectPlayingOn(
     deviceName: String,

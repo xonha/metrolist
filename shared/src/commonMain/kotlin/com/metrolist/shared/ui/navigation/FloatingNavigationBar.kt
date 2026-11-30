@@ -40,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -55,6 +57,9 @@ private val FloatingBarHeight = 64.dp
 private val FloatingItemHeight = 48.dp
 private val FloatingBarShadow = 6.dp
 
+/** Space between the floating bar and the round buttons beside it. */
+val FloatingBarGap = 12.dp
+
 @Composable
 internal fun <T> FloatingNavigation(
     items: List<AdaptiveNavigationItem<T>>,
@@ -65,6 +70,7 @@ internal fun <T> FloatingNavigation(
     itemModifier: @Composable (T) -> Modifier,
     onBarHeightChanged: (Dp) -> Unit,
     modifier: Modifier = Modifier,
+    leadingContent: @Composable () -> Unit = {},
 ) {
     val density = LocalDensity.current
     AnimatedVisibility(
@@ -87,6 +93,7 @@ internal fun <T> FloatingNavigation(
             onSelect = onSelect,
             separateKey = separateKey,
             itemModifier = itemModifier,
+            leadingContent = leadingContent,
             modifier =
                 Modifier.onSizeChanged { size ->
                     onBarHeightChanged(with(density) { size.height.toDp() })
@@ -102,6 +109,7 @@ private fun <T> FloatingNavigationBar(
     onSelect: (T) -> Unit,
     separateKey: T?,
     itemModifier: @Composable (T) -> Modifier,
+    leadingContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pillItems = items.filter { it.key != separateKey }
@@ -113,9 +121,10 @@ private fun <T> FloatingNavigationBar(
                 .wrapContentWidth()
                 .windowInsetsPadding(ShortNavigationBarDefaults.windowInsets)
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Leading content adds its own trailing gap, so it can animate in without a jump.
+        leadingContent()
         Surface(
             modifier = Modifier.wrapContentWidth().height(FloatingBarHeight),
             shape = CircleShape,
@@ -149,21 +158,39 @@ private fun <T> FloatingNavigationBar(
                 if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                 label = "floatingSearchContent",
             )
-            Surface(
+            Spacer(Modifier.width(FloatingBarGap))
+            FloatingNavigationButton(
                 onClick = { onSelect(separateItem.key) },
-                modifier = Modifier.size(FloatingBarHeight).then(itemModifier(separateItem.key)),
-                shape = CircleShape,
-                color = container,
+                icon = if (selected) separateItem.selectedIcon else separateItem.icon,
+                contentDescription = separateItem.label,
+                modifier = itemModifier(separateItem.key),
+                containerColor = container,
                 contentColor = content,
-                shadowElevation = FloatingBarShadow,
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = if (selected) separateItem.selectedIcon else separateItem.icon,
-                        contentDescription = separateItem.label,
-                    )
-                }
-            }
+            )
+        }
+    }
+}
+
+/** Round button with the floating navigation bar's height and elevation, for actions placed beside the bar. */
+@Composable
+fun FloatingNavigationButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(FloatingBarHeight).then(modifier),
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        shadowElevation = FloatingBarShadow,
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(imageVector = icon, contentDescription = contentDescription)
         }
     }
 }
