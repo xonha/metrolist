@@ -215,7 +215,7 @@ fun ConnectedDevicesContent(
             }?.let { Text(stringResource(it.stringResource), color = MaterialTheme.colorScheme.error) }
         if (syncState.error != null || syncState.controllerIds.isNotEmpty()) DeviceConnectPlaybackStatus(syncState)
         if (deviceState != null) {
-            val pairedDevices = deviceState.pairedDevices
+            val pairedDevices = (deviceState.pairedDevices + deviceState.accountLinkedDevices).distinctBy { it.deviceId }
             if (pairedDevices.isNotEmpty()) {
                 var defaultDeviceId by Settings.shared::deviceConnectDefaultDeviceId
                 var showDefaults by remember { mutableStateOf(false) }

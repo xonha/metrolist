@@ -1,5 +1,6 @@
 package com.metrolist.shared.settings
 
+import com.metrolist.shared.constants.DeviceConnectAccountKeyCacheKey
 import com.metrolist.shared.constants.DiscordPendingAuthSessionKey
 import com.metrolist.shared.constants.LyricsOpenRouterOAuthKey
 import com.metrolist.shared.constants.LyricsOpenRouterOAuthSessionKey
@@ -29,6 +30,7 @@ internal val secureSettingsKeys =
         "listenTogetherCustomServers",
         "listenTogetherServerMetadata",
         "deviceConnectPairedDevices",
+        DeviceConnectAccountKeyCacheKey,
         "listenTogetherPairedRoomCode",
         "spotifySession",
     )

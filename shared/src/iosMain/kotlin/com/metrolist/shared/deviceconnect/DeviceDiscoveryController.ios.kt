@@ -68,6 +68,7 @@ actual class DeviceDiscoveryController actual constructor(
         deviceName: String,
         port: Int,
         deviceType: DeviceConnectDeviceType,
+        accountTag: String,
     ) {}
 
     actual suspend fun unregisterService() {}
@@ -180,7 +181,9 @@ private class Resolver(
         val port = sender.port.toInt()
         if (host == null || port !in 1..65535) return retry()
         stop()
-        onDone(DiscoveredDevice(service.serviceName, service.deviceId, service.deviceName, host, port, service.deviceType))
+        onDone(
+            DiscoveredDevice(service.serviceName, service.deviceId, service.deviceName, host, port, service.deviceType, service.accountTag),
+        )
     }
 
     @ObjCSignatureOverride
@@ -210,6 +213,7 @@ private data class BonjourService(
     val deviceId: String,
     val deviceName: String,
     val deviceType: DeviceConnectDeviceType,
+    val accountTag: String,
 )
 
 // Added results have no old side and removed results have no new side; the native copy calls need nonnull.
@@ -234,6 +238,7 @@ private fun bonjourService(result: nw_browse_result_t): BonjourService? {
         deviceId = deviceId,
         deviceName = deviceConnectNameFromTxtRecord { txtRecordValue(txt, it) },
         deviceType = deviceConnectTypeFromTxtRecord { txtRecordValue(txt, it) },
+        accountTag = txtRecordValue(txt, DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY).orEmpty(),
     )
 }
 

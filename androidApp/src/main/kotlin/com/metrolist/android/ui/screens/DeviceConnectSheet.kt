@@ -112,10 +112,17 @@ fun rememberDeviceConnectSettingsHost(): DeviceConnectSettingsHost {
     val scope = rememberCoroutineScope()
     val requiredPermission = AndroidDeviceConnect.requiredLocalNetworkPermission()
     var permissionGranted by remember { mutableStateOf(AndroidDeviceConnect.canUseLocalNetwork(context)) }
+    var pendingManualEnable by remember { mutableStateOf(false) }
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             permissionGranted = granted
-            if (granted && !manager.state.value.enabled) scope.launch { manager.enable(context.applicationContext) }
+            val enableManual = pendingManualEnable
+            pendingManualEnable = false
+            if (granted) {
+                scope.launch {
+                    if (enableManual) manager.enable(context.applicationContext) else manager.restoreIfEnabled(context.applicationContext)
+                }
+            }
         }
     LaunchedEffect(Settings.shared.deviceConnectEnabled) {
         if (Settings.shared.deviceConnectEnabled) manager.refreshPairingState()
@@ -130,10 +137,34 @@ fun rememberDeviceConnectSettingsHost(): DeviceConnectSettingsHost {
             } else if (AndroidDeviceConnect.canUseLocalNetwork(context) || requiredPermission == null) {
                 scope.launch { manager.enable(context.applicationContext) }
             } else {
+                pendingManualEnable = true
                 launcher.launch(requiredPermission)
             }
         },
-        onRequestPermission = { requiredPermission?.let(launcher::launch) },
+        onRequestPermission = {
+            pendingManualEnable = false
+            requiredPermission?.let(launcher::launch)
+        },
+        onAccountLinkEnabledChange = { enabled ->
+            pendingManualEnable = false
+            Settings.shared.deviceConnectAccountLinkEnabled = enabled
+            if (enabled && !AndroidDeviceConnect.canUseLocalNetwork(context) && requiredPermission != null) {
+                launcher.launch(requiredPermission)
+            } else if (enabled) {
+                scope.launch {
+                    manager.restoreIfEnabled(context.applicationContext, AndroidDeviceConnect.canUseLocalNetwork(context))
+                }
+            }
+        },
+        onResetAccountLink = manager::resetAccountLink,
+        onRetry = {
+            scope.launch {
+                manager.restoreIfEnabled(
+                    context.applicationContext,
+                    AndroidDeviceConnect.canUseLocalNetwork(context),
+                )
+            }
+        },
         onUpdateName = manager::updateDeviceName,
         onRescan = manager::rescan,
         onConnectDirect = manager::connectDirect,

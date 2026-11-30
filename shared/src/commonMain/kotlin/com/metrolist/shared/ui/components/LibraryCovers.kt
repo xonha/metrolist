@@ -1,7 +1,9 @@
 package com.metrolist.shared.ui.components
 
+import com.metrolist.shared.deviceconnect.deviceConnectAccountPlaylistId
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.library_cover_cached
+import com.metrolist.shared.generated.resources.library_cover_device_link
 import com.metrolist.shared.generated.resources.library_cover_downloaded
 import com.metrolist.shared.generated.resources.library_cover_episodes_for_later
 import com.metrolist.shared.generated.resources.library_cover_liked
@@ -20,6 +22,7 @@ fun libraryCover(identifier: String?): DrawableResource? =
         AUTO_PLAYLIST_ICON_TOP100 -> Res.drawable.library_cover_top100
         AUTO_PLAYLIST_ICON_CACHED -> Res.drawable.library_cover_cached
         AUTO_PLAYLIST_ICON_UPLOADED -> Res.drawable.library_cover_uploaded
+        AUTO_PLAYLIST_ICON_DEVICE_LINK -> Res.drawable.library_cover_device_link
         "auto_playlist_icon_podcasts" -> Res.drawable.library_cover_podcasts
         "auto_playlist_icon_episodes" -> Res.drawable.library_cover_episodes_for_later
         else -> null
@@ -37,6 +40,14 @@ fun libraryArtwork(
     thumbnail: String? = null,
     customThumbnail: String? = null,
 ): String? {
-    val builtin = BuiltinPlaylist.fromId(id.removePrefix("local:")) ?: return customThumbnail ?: thumbnail
+    val builtin =
+        BuiltinPlaylist.fromId(id.removePrefix("local:"))
+            ?: return customThumbnail ?: deviceConnectArtwork(id) ?: thumbnail
     return customThumbnail ?: builtin.collectionType?.let { Settings.shared.collectionCovers[it] } ?: builtin.icon
 }
+
+// The Device Connect account-link playlist gets a built-in cover like the other library collections.
+private fun deviceConnectArtwork(id: String): String? =
+    AUTO_PLAYLIST_ICON_DEVICE_LINK.takeIf {
+        id.removePrefix("VL").let { it.isNotEmpty() && it == Settings.shared.deviceConnectAccountPlaylistId() }
+    }

@@ -43,6 +43,149 @@ import com.russhwolf.settings.Settings as KmpSettings
 
 class DeviceConnectManagerIntegrationTest {
     @Test
+    fun accountAuthenticatedPeersConnectWithoutSasAndKeepIdentityOffTheWire() =
+        runBlocking {
+            val identity = signedIdentity("private-account-secret")
+            val leftSettings = Settings(MapSettings()).apply { deviceConnectAccountLinkEnabled = true }
+            val rightSettings = Settings(MapSettings()).apply { deviceConnectAccountLinkEnabled = true }
+            val left = manager(leftSettings, { identity }, LEFT_INFO)
+            val rightIdentity = identity.copy(secret = "different-cookie-same-account")
+            val right = manager(rightSettings, { rightIdentity }, RIGHT_INFO)
+            val link = MemoryLink(accountTransport = true)
+            val key = DeviceCrypto.secureRandomBytes(32)
+            val leftPairs = leftSettings.deviceConnectPairedDevices
+            val rightPairs = rightSettings.deviceConnectPairedDevices
+            val initial = playingState()
+            val leftPort = MemoryPlaybackPort(initial)
+            val rightPort = MemoryPlaybackPort(DcLocalPlaybackState())
+            try {
+                left.remote.attach(leftPort)
+                right.remote.attach(rightPort)
+                val leftInfoHandled = CompletableDeferred<Unit>()
+                val rightInfoHandled = CompletableDeferred<Unit>()
+
+                fun observeDeviceInfo(handled: CompletableDeferred<Unit>): (DeviceChannel) -> DeviceChannel =
+                    { channel ->
+                        object : DeviceChannel by channel {
+                            override val incoming: Flow<String> =
+                                flow {
+                                    channel.incoming.collect { text ->
+                                        emit(text)
+                                        if (DcJson.decodeFromString<DcWire>(text).type == DcMessageTypes.DEVICE_INFO) {
+                                            handled.complete(Unit)
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                val leftAttach =
+                    async {
+                        left.attachChannelForTest(
+                            link.left,
+                            isIncoming = false,
+                            accountKey = key,
+                            decorateAuthenticatedChannel = observeDeviceInfo(leftInfoHandled),
+                        )
+                    }
+                val rightAttach =
+                    async {
+                        right.attachChannelForTest(
+                            link.right,
+                            isIncoming = true,
+                            accountKey = key,
+                            decorateAuthenticatedChannel = observeDeviceInfo(rightInfoHandled),
+                        )
+                    }
+                leftAttach.await()
+                rightAttach.await()
+                withTimeout(TEST_TIMEOUT_MS) {
+                    leftInfoHandled.await()
+                    rightInfoHandled.await()
+                }
+                left.awaitState { it.isConnectedTo(RIGHT_ID) }
+                right.awaitState { it.isConnectedTo(LEFT_ID) }
+                right.remote.discoverPlayback()
+                withTimeout(TEST_TIMEOUT_MS) {
+                    left.remote.state.first { it.targetId == LEFT_ID && it.controllerIds == setOf(RIGHT_ID) }
+                    right.remote.state.first { it.targetId == LEFT_ID && it.sessionId != null }
+                    rightPort.state.first { it.queue == initial.queue }
+                }
+                assertFalse(rightPort.audioOutputEnabled.value)
+                assertTrue(leftPort.audioOutputEnabled.value)
+                assertEquals(leftPairs, leftSettings.deviceConnectPairedDevices)
+                assertEquals(rightPairs, rightSettings.deviceConnectPairedDevices)
+                assertTrue(
+                    left.state.value.pairedDevices
+                        .isEmpty(),
+                )
+                assertTrue(
+                    right.state.value.pairedDevices
+                        .isEmpty(),
+                )
+                assertTrue(
+                    left.state.value.pairingRequests
+                        .isEmpty(),
+                )
+                assertTrue(
+                    right.state.value.pairingRequests
+                        .isEmpty(),
+                )
+                assertTrue(link.sentTexts.isNotEmpty())
+                for (text in link.sentTexts) {
+                    assertFalse(text.contains(LEFT_ID))
+                    assertFalse(text.contains(RIGHT_ID))
+                    assertFalse(text.contains(identity.fingerprint))
+                    assertFalse(text.contains(identity.secret))
+                    assertFalse(text.contains(rightIdentity.secret))
+                    assertFalse(text.contains(DcMessageTypes.IDENTITY))
+                }
+            } finally {
+                release(left, right)
+            }
+        }
+
+    @Test
+    fun accountAuthenticatedPeersRejectWrongAccountKeyBeforeInnerHello() =
+        runBlocking {
+            val identity = signedIdentity("same-account-but-wrong-link-key")
+            val leftSettings = Settings(MapSettings()).apply { deviceConnectAccountLinkEnabled = true }
+            val rightSettings = Settings(MapSettings()).apply { deviceConnectAccountLinkEnabled = true }
+            val left = manager(leftSettings, { identity }, LEFT_INFO)
+            val right = manager(rightSettings, { identity }, RIGHT_INFO)
+            val link = MemoryLink(accountTransport = true)
+            val leftKey = DeviceCrypto.secureRandomBytes(32)
+            val rightKey = leftKey.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            try {
+                val leftAttach =
+                    async {
+                        runCatching { left.attachChannelForTest(link.left, isIncoming = false, accountKey = leftKey) }
+                    }
+                val rightAttach =
+                    async {
+                        runCatching { right.attachChannelForTest(link.right, isIncoming = true, accountKey = rightKey) }
+                    }
+                withTimeout(TEST_TIMEOUT_MS) {
+                    assertTrue(leftAttach.await().isFailure)
+                    assertTrue(rightAttach.await().isFailure)
+                }
+                link.awaitClosed()
+                assertFalse(left.isConnectedTo(RIGHT_ID))
+                assertFalse(right.isConnectedTo(LEFT_ID))
+                assertTrue(
+                    left.state.value.pairingRequests
+                        .isEmpty(),
+                )
+                assertTrue(
+                    right.state.value.pairingRequests
+                        .isEmpty(),
+                )
+                assertTrue(link.sentTexts.none { it.startsWith("DCA1:frame:") })
+            } finally {
+                release(left, right)
+            }
+        }
+
+    @Test
     fun pitchSyncUsesAuthenticatedCapabilityAndSurvivesTransfer() =
         runBlocking {
             for (supportsPitch in listOf(true, false)) {
@@ -1769,7 +1912,9 @@ private class MemoryLink(
     gateLeftPairApprovalAfterSend: Boolean = false,
     leftRemoteHost: String = "memory-right",
     rightRemoteHost: String = "memory-left",
+    private val accountTransport: Boolean = false,
 ) {
+    val sentTexts = ConcurrentLinkedQueue<String>()
     val sentFrames = ConcurrentLinkedQueue<DcWire>()
     private val processedFrames = MutableStateFlow(0L)
     val closedState = MutableStateFlow(false)
@@ -1847,6 +1992,11 @@ private class MemoryLink(
             }
 
         override suspend fun send(text: String) {
+            sentTexts.add(text)
+            if (accountTransport) {
+                outbox.send(text)
+                return
+            }
             sentFrames.add(DcJson.decodeFromString<DcWire>(text))
             sentFrameSizes.add(text.encodeToByteArray().size)
             if (gatePairProof && DcJson.decodeFromString<DcWire>(text).type == DcMessageTypes.PAIR_PROOF) {
