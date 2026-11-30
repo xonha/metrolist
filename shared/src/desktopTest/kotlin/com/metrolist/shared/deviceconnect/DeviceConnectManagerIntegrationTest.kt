@@ -1737,7 +1737,8 @@ class DeviceConnectManagerIntegrationTest {
     @Test
     fun forgettingTheDefaultTargetClearsPreferenceAndEndsRemoteControl() =
         runBlocking<Unit> {
-            val leftPort = MemoryPlaybackPort(playingState())
+            // Paused, so the idle right device does not start following it on connect.
+            val leftPort = MemoryPlaybackPort(playingState().copy(playing = false))
             val rightPort = MemoryPlaybackPort(DcLocalPlaybackState())
             val settings = Settings(MapSettings()).apply { deviceConnectDefaultDeviceId = RIGHT_ID }
             val left = manager(settings, ::anonymousIdentity, LEFT_INFO)

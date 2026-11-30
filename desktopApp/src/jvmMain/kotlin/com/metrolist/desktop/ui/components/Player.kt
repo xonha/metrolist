@@ -122,12 +122,14 @@ import com.metrolist.shared.settings.SliderStyle
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.DesktopPlayerConnectedButtonGroup
+import com.metrolist.shared.ui.components.DeviceConnectPlayingOn
 import com.metrolist.shared.ui.components.LiveBadge
 import com.metrolist.shared.ui.components.PlayerLikeShareButtons
 import com.metrolist.shared.ui.components.PlayerPrimaryControls
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.VintagePlayerControls
 import com.metrolist.shared.ui.components.VintagePlayerControlsText
+import com.metrolist.shared.ui.components.followedDeviceName
 import com.metrolist.shared.ui.components.rememberTrackMarquee
 import com.metrolist.shared.ui.components.sliders.PlaybackProgressSlider
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -534,6 +536,7 @@ fun StandardBottomPlayer(
     val castState by PlayerState.castManager.state.collectAsState()
     val deviceConnectState by DesktopDeviceConnect.manager.remote.state
         .collectAsState()
+    val followedDevice = DesktopDeviceConnect.manager.followedDeviceName()
     val isListenTogetherGuest = ListenTogetherState.isListenTogetherGuest()
     val playerMenu = rememberCursorContextMenuState()
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -1124,6 +1127,25 @@ fun StandardBottomPlayer(
                                 UiState.showDeviceConnectPanel || deviceConnectState.sessionId != null,
                         )
                     }
+                }
+            }
+            followedDevice?.let { deviceName ->
+                Surface(
+                    onClick = UiState::toggleDeviceConnectPanel,
+                    color = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    DeviceConnectPlayingOn(
+                        deviceName = deviceName,
+                        showLabel = true,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .wrapContentWidth(Alignment.End)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                 }
             }
         }
