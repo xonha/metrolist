@@ -749,7 +749,6 @@ fun MobileApp(
         currentAdaptiveLayout(
             AdaptiveFormFactor.TOUCH,
             forceBottomNavBar = Settings.shared.forceBottomNavBar,
-            slimNavBar = Settings.shared.slimNavBar,
         )
     val navigationItems: List<AdaptiveNavigationItem<MobileRoute>> =
         listOf(
@@ -760,16 +759,16 @@ fun MobileApp(
                 MetrolistIcons.Filled.Home,
             ),
             AdaptiveNavigationItem<MobileRoute>(
-                MobileRoute.Search,
-                stringResource(Res.string.search),
-                MetrolistIcons.Outlined.Search,
-                MetrolistIcons.Filled.Search,
-            ),
-            AdaptiveNavigationItem<MobileRoute>(
                 MobileRoute.Library,
                 stringResource(Res.string.library),
                 MetrolistIcons.Outlined.LibraryMusic,
                 MetrolistIcons.Filled.LibraryMusic,
+            ),
+            AdaptiveNavigationItem<MobileRoute>(
+                MobileRoute.Search,
+                stringResource(Res.string.search),
+                MetrolistIcons.Outlined.Search,
+                MetrolistIcons.Filled.Search,
             ),
             AdaptiveNavigationItem<MobileRoute>(
                 MobileRoute.EasterEgg,
@@ -781,7 +780,7 @@ fun MobileApp(
 
     var miniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
     var floatingNavBarHeight by remember { mutableStateOf(0.dp) }
-    val useFloatingNavBar = Settings.shared.floatingNavBar && adaptiveLayout.navigationSuiteType.isNavigationBar
+    val useFloatingNavBar = adaptiveLayout.navigationSuiteType.isNavigationBar
     val floatingContentInset = if (useFloatingNavBar && routeStack.isEmpty()) floatingNavBarHeight else 0.dp
     val miniPlayerHeight =
         when (Settings.shared.miniPlayerType) {

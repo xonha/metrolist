@@ -1134,18 +1134,6 @@
     <string name="mysterious_fourth_tab">The mysterious fourth tab</string>
     <!-- Translators: Supporting text beneath the mysterious fourth tab option in the app-wide dialogs. -->
     <string name="mysterious_fourth_tab_description">Home, Search, and Library are hidden. Open the account menu, then Settings to show them again.</string>
-    <!-- Translators: Option or section label for slim bottom nav in the Appearance settings. -->
-    <string name="appearance_slim_bottom_nav">Slim bottom navigation bar</string>
-    <!-- Translators: Supporting text beneath the slim bottom nav option in the Appearance settings. -->
-    <string name="appearance_slim_bottom_nav_description">Remove labels from the navigation bar</string>
-    <!-- Translators: Option label for the floating bottom navigation bar in the Appearance settings. -->
-    <string name="appearance_floating_bottom_nav">Floating navigation bar</string>
-    <!-- Translators: Supporting text beneath the floating bottom nav option in the Appearance settings. -->
-    <string name="appearance_floating_bottom_nav_description">Show a floating bar above the system navigation area. It has Home, Library and a separate Search button.</string>
-    <!-- Translators: Option label for the floating top app bar in the Appearance settings. -->
-    <string name="appearance_floating_top_bar">Floating top bar</string>
-    <!-- Translators: Supporting text beneath the floating top bar option in the Appearance settings. -->
-    <string name="appearance_floating_top_bar_description">Show the top bar as separate floating rounded buttons instead of a bar attached to the top of the screen.</string>
     <!-- Translators: Option or section label for swipe song gesture in the Appearance settings. -->
     <string name="appearance_swipe_song_gesture">Swipe song gesture</string>
     <!-- Translators: Supporting text beneath the swipe song gesture option in the Appearance settings. -->
