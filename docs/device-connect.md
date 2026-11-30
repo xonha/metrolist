@@ -36,6 +36,8 @@ Pairing is mutual and non-transitive. Each new manual pair needs approval, even 
 
 Before transferring to a new target, release existing controllers. They retain paused queues and must connect directly to that target. Release messages apply only to their matching session.
 
+A device that is not playing becomes a controller of a connected peer that is playing, without a pick in the device picker. It probes each peer when the authenticated session starts, when its player attaches and on every heartbeat; only a playing peer answers. A device that is already playing never follows. While following, the portrait player shows a "Playing on" chip that opens the device picker, the mini player replaces the artist line with the target's name, and the desktop player bar shows a "Playing on" strip that opens the Device Connect panel.
+
 Controllers stop local audio, video and preloads. Only the audible target records history/scrobbles and publishes external presence. Received state uses `setControllerPlayback` without loading media. Null exits controller mode paused and is a no-op on the target. Disconnect and rejected pull-back cannot start local audio.
 
 Unconfirmed transfer failure restores the saved position without counting waiting time as playback. Keep speed and pitch consistent during transfer. Controllers retain their own local volume for later local playback; transfer preserves the new target's volume. Finite volume commands range from 0 to 1 and never reload audio.

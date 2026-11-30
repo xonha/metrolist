@@ -83,6 +83,8 @@ import com.metrolist.shared.settings.ExpressiveMiniPlayerButton
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.settings.expressiveMiniPlayerButtons
+import com.metrolist.shared.ui.components.DeviceConnectPlayingOn
+import com.metrolist.shared.ui.components.LocalDeviceConnectFollowedDevice
 import com.metrolist.shared.ui.components.PlayerSheetSurface
 import com.metrolist.shared.ui.components.WavyCircularProgressIndicator
 import com.metrolist.shared.ui.components.currentSongArtworkShape
@@ -300,15 +302,24 @@ fun ExpressiveMiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                         modifier = marquee,
                     )
-                    Text(
-                        text = song.artists.joinToString { it.displayName },
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp),
-                        color = onContainer.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = marquee,
-                    )
+                    val followedDevice = LocalDeviceConnectFollowedDevice.current
+                    if (followedDevice != null) {
+                        DeviceConnectPlayingOn(
+                            deviceName = followedDevice,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp),
+                            color = onContainer,
+                        )
+                    } else {
+                        Text(
+                            text = song.artists.joinToString { it.displayName },
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp),
+                            color = onContainer.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = marquee,
+                        )
+                    }
                 }
                 if (buttons.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
