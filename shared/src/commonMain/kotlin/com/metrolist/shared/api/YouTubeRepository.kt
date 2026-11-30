@@ -356,10 +356,11 @@ class YouTubeRepository(
 
     internal fun deviceConnectAccountSession(): InnerTube.SessionSnapshot = innerTube.sessionSnapshot()
 
-    internal suspend fun deviceConnectAccountPlaylistIds(
+    /** Returns (playlist ID, title) for library playlists whose title is one of [titles]. */
+    internal suspend fun deviceConnectAccountPlaylists(
         session: InnerTube.SessionSnapshot,
-        marker: String,
-    ): List<String> {
+        titles: Set<String>,
+    ): List<Pair<String, String>> {
         check(innerTube.hasSapCookieAuth(session)) { "YouTube Music sign-in is required" }
         val result =
             getAllBrowseItems(
@@ -371,9 +372,9 @@ class YouTubeRepository(
         requireCurrentSession(session)
         return result.items
             .filterIsInstance<PlaylistItem>()
-            .filter { it.title == marker }
-            .map { it.id.removePrefix("VL") }
-            .distinct()
+            .filter { it.title in titles }
+            .map { it.id.removePrefix("VL") to it.title }
+            .distinctBy { it.first }
     }
 
     internal suspend fun <T> withDeviceConnectAccountSession(

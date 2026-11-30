@@ -32,9 +32,28 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-// A stable protocol identifier, not a localized display label.
-private const val ACCOUNT_PLAYLIST_MARKER = "metrolist-device-connect-account-v1"
-private const val ACCOUNT_KEY_DESCRIPTION_PREFIX = "$ACCOUNT_PLAYLIST_MARKER/key/"
+// The description prefix identifies the playlist; titles are only display names and search hints.
+private const val ACCOUNT_KEY_DESCRIPTION_PREFIX = "metrolist-device-connect-account-v1/key/"
+
+// Brand names, not localized labels. The fallback avoids two playlists named Metrolist in the library.
+private const val ACCOUNT_PLAYLIST_TITLE = "Metrolist"
+private const val ACCOUNT_PLAYLIST_FALLBACK_TITLE = "metrolist-device-connect"
+private const val ACCOUNT_PLAYLIST_LEGACY_TITLE = "metrolist-device-connect-account-v1"
+private val ACCOUNT_PLAYLIST_TITLES =
+    listOf(ACCOUNT_PLAYLIST_FALLBACK_TITLE, ACCOUNT_PLAYLIST_TITLE, ACCOUNT_PLAYLIST_LEGACY_TITLE)
+
+/** The account-link playlist ID cached for this account, used to give it a library cover. */
+internal fun Settings.deviceConnectAccountPlaylistId(): String? =
+    runCatching {
+        val raw = deviceConnectAccountKeyCache
+        if (raw.isBlank()) return null
+        (Json.parseToJsonElement(raw) as? JsonObject)
+            ?.get("playlistId")
+            ?.let { it as? JsonPrimitive }
+            ?.content
+            ?.takeIf { it.isEditablePlaylistId() }
+    }.getOrNull()
+
 private const val ACCOUNT_KEY_REFRESH_MILLIS = 10 * 60 * 1000L
 private const val ACCOUNT_KEY_SIZE = 32
 
@@ -171,16 +190,17 @@ internal class DeviceConnectAccountKey(
                 fun guard() = requireCurrent(expected, expectedGeneration)
                 guard()
 
-                suspend fun candidates(): List<String> =
-                    repository.deviceConnectAccountPlaylistIds(session, ACCOUNT_PLAYLIST_MARKER).also { guard() }
+                suspend fun candidates(): List<Pair<String, String>> =
+                    repository.deviceConnectAccountPlaylists(session, ACCOUNT_PLAYLIST_TITLES.toSet()).also { guard() }
 
                 suspend fun read(id: String): DeviceConnectAccountPlaylist {
                     check(id.isEditablePlaylistId()) { "Invalid account playlist ID" }
                     val playlist = readPlaylist(requestTube, id)
                     guard()
-                    check(playlist.title == ACCOUNT_PLAYLIST_MARKER) { "Account playlist marker mismatch" }
                     return playlist
                 }
+
+                fun isMarker(playlist: DeviceConnectAccountPlaylist) = playlist.description.startsWith(ACCOUNT_KEY_DESCRIPTION_PREFIX)
 
                 suspend fun readCandidates(ids: List<String>): Map<String, DeviceConnectAccountPlaylist> {
                     val playlists = linkedMapOf<String, DeviceConnectAccountPlaylist>()
@@ -235,93 +255,106 @@ internal class DeviceConnectAccountKey(
                     }
                 }
 
+                val listed = if (rescan) candidates() else emptyList()
                 val ids =
                     if (rescan) {
-                        candidates() + listOfNotNull(stored?.takeIf { it.initializing }?.playlistId)
+                        listed.map { it.first } + listOfNotNull(stored?.takeIf { it.initializing }?.playlistId)
                     } else {
                         listOf(checkNotNull(stored).playlistId)
                     }
-                var playlists = readCandidates(ids)
+                val found = readCandidates(ids)
+                // Playlists matching a title but lacking the key prefix belong to the user and are ignored.
+                // An empty description is ours only when this device created that playlist and did not finish.
+                var markers =
+                    found.filter { (candidateId, playlist) ->
+                        isMarker(playlist) ||
+                            (
+                                playlist.description.isEmpty() && stored?.initializing == true &&
+                                    candidateId == stored.playlistId
+                            )
+                    }
+                // A key prefix with an invalid key fails closed; only an explicit reset may overwrite it.
+                if (!rotate) markers.values.filter(::isMarker).forEach { decodeDescription(it.description) }
+                val userNamedMetrolist =
+                    listed.any { (listedId, title) -> title == ACCOUNT_PLAYLIST_TITLE && listedId !in markers }
+                val displayTitle = if (userNamedMetrolist) ACCOUNT_PLAYLIST_FALLBACK_TITLE else ACCOUNT_PLAYLIST_TITLE
                 var created = false
                 var resumed = false
-                var id = playlists.keys.firstOrNull()
-                if (id == null) {
-                    // An unlisted known creation is not evidence of absence: retry its locator, never create again.
-                    if (stored?.initializing == true) {
-                        id = stored.playlistId
-                        playlists = mapOf(id to read(id))
-                    } else {
-                        check(!rotate) { "No account key playlist exists to reset" }
-                        var createdId: String? = null
-                        repository.runDeviceConnectAccountEdit {
-                            guard()
-                            // InnerTubeX v0.13.2 explicitly sends privacyStatus=PRIVATE.
-                            val response = requestTube.createPlaylist(YouTubeClient.WEB_REMIX, ACCOUNT_PLAYLIST_MARKER)
-                            guard()
-                            check(response.status.isSuccess()) { "Account playlist creation failed" }
-                            createdId = response.bodyLimited<CreatePlaylistResponse>(SMALL_RESPONSE_LIMIT).playlistId
-                        }
-                        id = checkNotNull(createdId)
-                        check(id.isEditablePlaylistId()) { "Invalid account playlist ID" }
-                        created = true
-                        // Persist provenance before any secret write; a cleared key alone never grants this permission.
-                        synchronized(stateLock) {
-                            guard()
-                            settings.deviceConnectAccountKeyCache =
-                                Json.encodeToString(StoredKey(identity.fingerprint, id, rescan = true, initializing = true))
-                            try {
-                                guard()
-                            } catch (error: CancellationException) {
-                                settings.deviceConnectAccountKeyCache = ""
-                                throw error
-                            }
-                        }
-                        playlists = mapOf(id to read(id))
+                if (markers.isEmpty()) {
+                    // A cached locator that lost its key is re-resolved by the next full scan.
+                    check(rescan) { "Account playlist key is missing" }
+                    check(!rotate) { "No account key playlist exists to reset" }
+                    var createdId: String? = null
+                    repository.runDeviceConnectAccountEdit {
+                        guard()
+                        // InnerTubeX v0.13.2 explicitly sends privacyStatus=PRIVATE.
+                        val response = requestTube.createPlaylist(YouTubeClient.WEB_REMIX, displayTitle)
+                        guard()
+                        check(response.status.isSuccess()) { "Account playlist creation failed" }
+                        createdId = response.bodyLimited<CreatePlaylistResponse>(SMALL_RESPONSE_LIMIT).playlistId
                     }
+                    val id = checkNotNull(createdId)
+                    check(id.isEditablePlaylistId()) { "Invalid account playlist ID" }
+                    created = true
+                    // Persist provenance before any secret write; a cleared key alone never grants this permission.
+                    synchronized(stateLock) {
+                        guard()
+                        settings.deviceConnectAccountKeyCache =
+                            Json.encodeToString(StoredKey(identity.fingerprint, id, rescan = true, initializing = true))
+                        try {
+                            guard()
+                        } catch (error: CancellationException) {
+                            settings.deviceConnectAccountKeyCache = ""
+                            throw error
+                        }
+                    }
+                    markers = mapOf(id to read(id))
                 }
-                val selectedId = id
+                val selectedId = markers.keys.first()
                 if (rotate) {
-                    // Explicit reset can replace an invalid canonical key. Other nonempty corrupt markers still block.
-                    for ((otherId, playlist) in playlists) {
-                        if (otherId != selectedId && playlist.description.isNotEmpty()) decodeDescription(playlist.description)
-                    }
                     val replacement = writeKey(selectedId, replace = true)
                     val replacementKey = decodeDescription(replacement.description).toBase64()
-                    for ((otherId, playlist) in playlists) {
+                    for ((otherId, playlist) in markers) {
                         if (otherId == selectedId) continue
                         // Rotate valid duplicates as well, so deleting the canonical marker cannot revive the old key.
-                        // Empty duplicates are recovered without overwriting an initializer that finished meanwhile.
-                        writeKey(otherId, replace = playlist.description.isNotEmpty(), key = replacementKey)
+                        writeKey(otherId, replace = isMarker(playlist), key = replacementKey)
                     }
-                    playlists = readCandidates(playlists.keys.toList())
-                    check(
-                        playlists.getValue(selectedId).description == replacement.description,
-                    ) { "Account playlist key verification failed" }
+                    markers = readCandidates(markers.keys.toList())
+                    check(markers.getValue(selectedId).description == replacement.description) {
+                        "Account playlist key verification failed"
+                    }
                 } else {
                     val initialized = linkedMapOf<String, DeviceConnectAccountPlaylist>()
-                    for ((candidateId, playlist) in playlists) {
-                        val mayResume =
-                            (created && candidateId == selectedId) ||
-                                (stored?.initializing == true && candidateId == stored.playlistId)
+                    for ((candidateId, playlist) in markers) {
                         initialized[candidateId] =
-                            if (playlist.description.isEmpty() && mayResume) {
+                            if (playlist.description.isEmpty()) {
                                 resumed = true
                                 writeKey(candidateId, replace = false)
                             } else {
-                                decodeDescription(playlist.description)
                                 playlist
                             }
                     }
-                    playlists = initialized
+                    markers = initialized
                     if (created || resumed) {
                         // Re-list after initialization and on the next resolve; later races converge on periodic scans.
-                        playlists = readCandidates(candidates() + playlists.keys)
+                        markers = readCandidates(candidates().map { it.first } + markers.keys).filterValues(::isMarker)
                     }
                 }
-                // Empty markers of unknown provenance and all corrupt nonempty descriptors fail closed.
-                // Reset is the explicit recovery path, and still cannot override non-private ownership checks.
-                playlists.values.forEach { decodeDescription(it.description) }
-                val canonical = playlists.entries.first()
+                markers.values.forEach { decodeDescription(it.description) }
+                val canonical = markers.entries.first()
+                if (rescan && canonical.value.title == ACCOUNT_PLAYLIST_LEGACY_TITLE) {
+                    // Older builds used a protocol identifier as the title. Renaming is cosmetic; failure is harmless.
+                    try {
+                        repository.runDeviceConnectAccountEdit {
+                            guard()
+                            requestTube.renamePlaylist(YouTubeClient.WEB_REMIX, canonical.key, displayTitle)
+                            guard()
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                    }
+                }
                 StoredKey(
                     identity.fingerprint,
                     canonical.key,
@@ -357,8 +390,9 @@ internal class DeviceConnectAccountKey(
         return decodeKey(description.removePrefix(ACCOUNT_KEY_DESCRIPTION_PREFIX))
     }
 
-    private fun decodeKey(key: String): ByteArray =
-        key.fromBase64().also {
-            check(it.size == ACCOUNT_KEY_SIZE) { "Invalid account key length" }
-        }
+    private fun decodeKey(key: String): ByteArray {
+        val decoded = runCatching { key.fromBase64() }.getOrNull()
+        check(decoded?.size == ACCOUNT_KEY_SIZE) { "Invalid account key length" }
+        return checkNotNull(decoded)
+    }
 }
