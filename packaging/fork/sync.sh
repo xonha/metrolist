@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Rebuilds main: rebases fork/base onto upstream/main, then merges every branch
-# listed in packaging/fork/branches. Pass --push to publish fork/base and main
-# and to mirror upstream/main to remote/main.
+# listed in packaging/fork/branches. Pass --push to publish fork/base and main.
 set -euo pipefail
 
 push=false
@@ -15,8 +14,6 @@ git -C "$repo" fetch --quiet --prune origin
 
 old_base=$(git -C "$repo" rev-parse origin/fork/base)
 old_main=$(git -C "$repo" rev-parse --verify --quiet origin/main || true)
-old_remote=$(git -C "$repo" rev-parse --verify --quiet origin/remote/main || true)
-upstream=$(git -C "$repo" rev-parse upstream/main)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/metrolist-fork-sync.XXXXXX")
 git -C "$repo" worktree add --quiet --detach "$work" origin/fork/base
@@ -56,11 +53,9 @@ git -C "$repo" worktree prune
 
 echo "fork/base $base"
 echo "main $main"
-echo "remote/main $upstream"
 if $push; then
     git -C "$repo" push --force-with-lease="refs/heads/fork/base:$old_base" origin "$base:refs/heads/fork/base"
     git -C "$repo" push --force-with-lease="refs/heads/main:$old_main" origin "$main:refs/heads/main"
-    git -C "$repo" push --force-with-lease="refs/heads/remote/main:$old_remote" origin "$upstream:refs/heads/remote/main"
 else
     echo "Dry run; pass --push to publish."
 fi

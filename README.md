@@ -7,16 +7,15 @@ A personal fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist) that
 - `fork/base` is upstream `main` plus this fork's own changes: the Omarchy fix, Arch packaging and the files in `packaging/fork/`.
 - Each feature lives on its own `feat/*` branch based on upstream `main`, so it can become an upstream pull request.
 - `main` is the default branch and is generated: `fork/base` with every branch from [`packaging/fork/branches`](packaging/fork/branches) merged in order. Do not commit to it directly.
-- `remote/main` mirrors upstream `main`. Pull requests within this fork target it so they show only their own changes.
 
 To add or drop a feature, edit `packaging/fork/branches` on `fork/base`. To pick up upstream changes or new commits on feature branches, run:
 
 ```sh
 packaging/fork/sync.sh          # dry run
-packaging/fork/sync.sh --push   # publish fork/base and main, mirror remote/main
+packaging/fork/sync.sh --push   # publish fork/base and main
 ```
 
-The script rebases `fork/base` onto upstream `main` and rebuilds `main`. It also points `remote/main` at upstream `main`. It stops at a conflict git cannot resolve; resolve it in the reported worktree, commit and run the script again. Git rerere records each resolution and replays it on later runs.
+The script rebases `fork/base` onto upstream `main` and rebuilds `main`. It stops at a conflict git cannot resolve; resolve it in the reported worktree, commit and run the script again. Git rerere records each resolution and replays it on later runs.
 
 ## Install or update the desktop package
 
