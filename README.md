@@ -4,18 +4,22 @@ A personal fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist) that
 
 ## Branches
 
-- `fork/base` is upstream `main` plus this fork's own changes: the Omarchy fix, Arch packaging and the files in `packaging/fork/`.
+- `base` is upstream `main` plus this fork's own changes: the Omarchy fix, Arch packaging and the files in `packaging/fork/`.
 - Each feature lives on its own `feat/*` branch based on upstream `main`, so it can become an upstream pull request.
-- `main` is the default branch and is generated: `fork/base` with every branch from [`packaging/fork/branches`](packaging/fork/branches) merged in order. Do not commit to it directly.
+- `main` is the default branch and is generated: `base` with every branch from [`packaging/fork/branches`](packaging/fork/branches) merged in order. Do not commit to it directly.
+- `remote` mirrors the upstream `main` commit used to build the fork.
 
-To add or drop a feature, edit `packaging/fork/branches` on `fork/base`. To pick up upstream changes or new commits on feature branches, run:
+To add or drop a feature, edit `packaging/fork/branches` on `base`. Run these commands in the Lab with the JDK and Android SDK from [Development](docs/development.md):
 
 ```sh
-packaging/fork/sync.sh          # dry run
-packaging/fork/sync.sh --push   # publish fork/base and main
+packaging/fork/sync.sh prepare
+packaging/fork/sync.sh validate
+packaging/fork/sync.sh publish
 ```
 
-The script rebases `fork/base` onto upstream `main` and rebuilds `main`. It stops at a conflict git cannot resolve; resolve it in the reported worktree, commit and run the script again. Git rerere records each resolution and replays it on later runs.
+`prepare` rebases `base` onto the fetched upstream commit and merges the fetched features in order. It keeps the resulting commit in a dedicated `metrolist-fork-build` worktree next to the checkout. Set `METROLIST_SYNC_WORKTREE` to use another absolute path, and use the same path for all three commands. Resolve any fresh Git conflicts in that worktree, finish the merge or rebase, and run `prepare` again so Git rerere can reuse the resolution.
+
+`validate` runs the Android and desktop checks there, keeping the Gradle outputs between runs. It uses the candidate tree as the build revision for these checks and reuses the last passing result when the tree is identical. `publish` updates `base`, `main` and `remote` in one push using the saved commits. If any of those remote branches moved since preparation, prepare and validate again.
 
 ## Install or update the desktop package
 
