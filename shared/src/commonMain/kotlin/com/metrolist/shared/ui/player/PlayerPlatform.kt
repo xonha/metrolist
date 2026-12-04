@@ -117,6 +117,7 @@ interface PlayerPlatform {
     fun DeviceConnectSheet(
         onDismiss: () -> Unit,
         onNavigateToIntegrations: () -> Unit,
+        onNavigateToListenTogether: () -> Unit,
     )
 
     @Composable

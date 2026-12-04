@@ -13,6 +13,7 @@ import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherLogLevel
 import com.metrolist.shared.listentogether.ListenTogetherLogger
 import com.metrolist.shared.listentogether.ListenTogetherManager
+import com.metrolist.shared.listentogether.ListenTogetherNearby
 import com.metrolist.shared.listentogether.ListenTogetherPlayback
 import com.metrolist.shared.listentogether.ListenTogetherPresentationText
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
@@ -21,7 +22,6 @@ import com.metrolist.shared.listentogether.PlaybackReadiness
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.network.HttpFailureLog
 import com.metrolist.shared.playback.MusicQueueSnapshot
-import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -159,14 +159,6 @@ object AndroidListenTogetherManager {
     }
 
     private fun createManager(context: Context): ListenTogetherManager {
-        if (Settings.shared.listenTogetherUsername.isBlank()) {
-            Settings.shared.listenTogetherUsername =
-                Settings.shared.accountName.ifBlank { Settings.shared.accountChannelHandle }.ifBlank {
-                    Settings.shared.accountEmail.substringBefore('@').ifBlank {
-                        context.getString(R.string.listen_together_android_user)
-                    }
-                }
-        }
         val formatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
         return ListenTogetherManager(
             callerScope = scope,
@@ -201,8 +193,21 @@ object AndroidListenTogetherManager {
                         }
                     }
                 },
+            nearby = nearby(context),
         )
     }
+
+    @Volatile
+    private var sharedNearby: ListenTogetherNearby? = null
+
+    /** Nearby rooms exist before the room manager does, so the device picker can list them. */
+    fun nearby(context: Context): ListenTogetherNearby =
+        sharedNearby ?: synchronized(this) {
+            sharedNearby ?: ListenTogetherNearby(
+                discoveryContext = context.applicationContext,
+                canUseLocalNetwork = { AndroidDeviceConnect.canUseLocalNetwork(context.applicationContext) },
+            ).also { sharedNearby = it }
+        }
 
     private fun createHttpClient() =
         HttpClient(CIO) {

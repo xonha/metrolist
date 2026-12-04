@@ -35,6 +35,7 @@ import com.metrolist.shared.generated.resources.scrobble_connection_failed
 import com.metrolist.shared.listentogether.ListenTogetherLogLevel
 import com.metrolist.shared.listentogether.ListenTogetherLogger
 import com.metrolist.shared.listentogether.ListenTogetherManager
+import com.metrolist.shared.listentogether.ListenTogetherNearby
 import com.metrolist.shared.listentogether.ListenTogetherPresentationText
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.listentogether.ListenTogetherText
@@ -137,6 +138,7 @@ object ListenTogetherState {
                         }
                     }
                 },
+            nearby = ListenTogetherNearby(discoveryContext = Unit),
         )
 
     fun initialize() {

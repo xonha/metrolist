@@ -1646,6 +1646,16 @@
     <string name="listen_together_enter_code_title">Enter the room code</string>
     <!-- Translators: Hint under the heading of the Listen Together join screen. -->
     <string name="listen_together_enter_code_hint">Ask your friend for the 8-character code.</string>
+    <!-- Translators: Button that starts a Listen Together room in one tap, like a shared listening party. -->
+    <string name="listen_together_start_jam">Start a Jam</string>
+    <!-- Translators: Heading above Listen Together rooms hosted by devices on the same local network. -->
+    <string name="listen_together_nearby">Nearby</string>
+    <!-- Translators: Name of a Listen Together room found on the local network. %1$s is the host's name. -->
+    <string name="listen_together_nearby_room">%1$s's Jam</string>
+    <!-- Translators: Secondary button that reveals the room code field on the Listen Together screen. -->
+    <string name="listen_together_join_with_code">Join with a code</string>
+    <!-- Translators: Button that shares the Listen Together room link with other apps. -->
+    <string name="listen_together_invite">Invite friends</string>
     <!-- Translators: Title of the Listen Together room screen. -->
     <string name="listen_together_room">Room</string>
     <!-- Translators: Status next to a connected user in a Listen Together room. -->
@@ -2383,8 +2393,6 @@
     <string name="listen_together_share_logs">Share Listen Together logs</string>
     <!-- Translators: Label for users in the Listen Together. -->
     <string name="listen_together_users">Users</string>
-    <!-- Translators: Label for android user in the Listen Together. -->
-    <string name="listen_together_android_user">Android user</string>
     <!-- Translators: Label for blocked by host in the Listen Together. -->
     <string name="listen_together_blocked_by_host">Blocked by host</string>
     <!-- Translators: Listen Together server option for a user-supplied server. -->

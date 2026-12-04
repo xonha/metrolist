@@ -47,14 +47,18 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.metrolist.desktop.deviceconnect.DesktopDeviceConnect
+import com.metrolist.desktop.state.app.DesktopNavigation
 import com.metrolist.desktop.state.app.UiState
+import com.metrolist.desktop.state.playback.ListenTogetherState
 import com.metrolist.desktop.state.playback.PlayerState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.close
 import com.metrolist.shared.generated.resources.device_connect_picker_title
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ConnectedDevicesContent
+import com.metrolist.shared.ui.listentogether.rememberListenTogetherDeviceSection
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
+import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.navigation.acceptsInput
 import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.navigation.rememberNavigationMotion
@@ -188,6 +192,17 @@ private fun DeviceConnectPanelSurface(
     }
     val scope = rememberCoroutineScope()
     val deviceConnectPaneTitle = stringResource(Res.string.device_connect_picker_title)
+    val listenTogetherManager = ListenTogetherState.listenTogetherManager
+    val listenTogether =
+        rememberListenTogetherDeviceSection(
+            manager = listenTogetherManager,
+            nearby = listenTogetherManager.nearby,
+            ensureManager = { listenTogetherManager },
+            onOpen = {
+                UiState.showDeviceConnectPanel = false
+                DesktopNavigation.navigate(Screen.ListenTogether)
+            },
+        )
 
     LaunchedEffect(Unit) {
         manager.refreshPairingState()
@@ -220,6 +235,7 @@ private fun DeviceConnectPanelSurface(
                 UiState.showIntegrationsSettings = true
             },
             closeButtonModifier = closeButtonModifier,
+            listenTogether = listenTogether,
         )
     }
 }

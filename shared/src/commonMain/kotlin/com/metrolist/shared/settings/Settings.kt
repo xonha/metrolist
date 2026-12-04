@@ -769,8 +769,8 @@ class Settings(
     var listenTogetherServerUrl by preference(DEFAULT_LISTEN_TOGETHER_SERVER_URL)
     var listenTogetherCustomServers by preference("")
     var listenTogetherServerMetadata by preference(ListenTogetherServerMetadataKey, "{}")
-    var listenTogetherAutoApproveJoinRequests by preference(false)
-    var listenTogetherAutoApproveSongSuggestions by preference(false)
+    var listenTogetherAutoApproveJoinRequests by preference(true)
+    var listenTogetherAutoApproveSongSuggestions by preference(true)
     var listenTogetherSyncHostVolume by preference(true)
     var listenTogetherBlockedUsers by preference("")
 

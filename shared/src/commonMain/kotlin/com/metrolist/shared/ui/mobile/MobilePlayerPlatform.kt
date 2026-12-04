@@ -394,6 +394,7 @@ internal class MobilePlayerPlatform(
     override fun DeviceConnectSheet(
         onDismiss: () -> Unit,
         onNavigateToIntegrations: () -> Unit,
+        onNavigateToListenTogether: () -> Unit,
     ) {
         LaunchedEffect(Unit) { onDismiss() }
     }
