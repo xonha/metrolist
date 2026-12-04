@@ -26,7 +26,7 @@ packaging/fork/sync.sh publish
 Run this on x86_64 Arch Linux to install the latest release, or to update to it:
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/xonha/metrolist/base/packaging/fork/install.sh | sh
+curl -LsSf https://metrolist.plu.nz/install.sh | sh
 ```
 
 The script downloads the package and `SHA256SUMS` from the latest GitHub release and checks the package against its checksum, which verifies download integrity. It then runs `sudo pacman -U` and does nothing if that version is already installed. Arguments after `sh -s --` go to pacman, for example `| sh -s -- --noconfirm`.

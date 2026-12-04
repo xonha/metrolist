@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install or update the Metrolist desktop package on Arch Linux.
 #
-#   curl -LsSf https://raw.githubusercontent.com/xonha/metrolist/base/packaging/fork/install.sh | sh
+#   curl -LsSf https://metrolist.plu.nz/install.sh | sh
 #
 # Arguments after `sh -s --` are passed to pacman, for example `--noconfirm`.
 set -eu
