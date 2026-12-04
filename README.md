@@ -23,7 +23,15 @@ packaging/fork/sync.sh publish
 
 ## Install or update the desktop package
 
-Download the `.pkg.tar.zst` file from this fork's [GitHub Releases](https://github.com/xonha/metrolist/releases), then install it with pacman.
+Run this on x86_64 Arch Linux to install the latest release, or to update to it:
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/xonha/metrolist/base/packaging/fork/install.sh | sh
+```
+
+The script downloads the package and `SHA256SUMS` from the latest GitHub release and checks the package against its checksum, which verifies download integrity. It then runs `sudo pacman -U` and does nothing if that version is already installed. Arguments after `sh -s --` go to pacman, for example `| sh -s -- --noconfirm`.
+
+Alternatively, download the `.pkg.tar.zst` file from this fork's [GitHub Releases](https://github.com/xonha/metrolist/releases), then install it with pacman.
 
 ```sh
 sudo pacman -U ./metrolist-omarchy-bin-14.0.1-2-x86_64.pkg.tar.zst
