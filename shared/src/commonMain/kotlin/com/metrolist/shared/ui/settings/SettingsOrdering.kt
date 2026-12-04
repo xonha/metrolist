@@ -165,6 +165,7 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                     listOf(
                         "playerType",
                         "playerActionsAtBottom",
+                        "playerBottomButtons",
                         "playerThumbnailStyle",
                         "roundedPlayButton",
                         "immersivePlayer",

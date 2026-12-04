@@ -53,11 +53,13 @@ import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -356,6 +358,7 @@ class MediaSessionPlayer(
     private val automotivePlaybackRequestGate: AutomotivePlaybackRequestGate? = null,
     private val isAutomotiveSongBlocked: (SongItem) -> Boolean = { it.isUnavailable || BlockedContent.isBlocked(it) },
     private val isDeviceConnectFollowing: () -> Boolean = { false },
+    private val deviceConnectFollowing: Flow<Boolean> = emptyFlow(),
     private val deviceConnectInterceptor: (DcPlaybackCommand, MusicQueueSnapshot?) -> Boolean = { _, _ -> false },
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main + SupervisorJob()),
     private val awaitLikes: suspend () -> Unit = {},
@@ -540,6 +543,20 @@ class MediaSessionPlayer(
                 listeners.forEach { it.onAvailableCommandsChanged(getAvailableCommands()) }
                 publishTimeline(Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
             }
+        }
+        scope.launch {
+            combine(
+                deviceConnectFollowing.distinctUntilChanged(),
+                musicPlayer.volume,
+            ) { following, volume -> if (following) volume else null }
+                .distinctUntilChanged()
+                .collectLatest {
+                    listeners.forEach { listener ->
+                        listener.onDeviceInfoChanged(getDeviceInfo())
+                        listener.onDeviceVolumeChanged(getDeviceVolume(), isDeviceMuted)
+                        listener.onAvailableCommandsChanged(getAvailableCommands())
+                    }
+                }
         }
         remotePlaybackState?.let { state ->
             scope.launch {
@@ -827,8 +844,13 @@ class MediaSessionPlayer(
 
     override fun getCurrentCues(): CueGroup = CueGroup.EMPTY_TIME_ZERO
 
+    private fun isCastConnected(): Boolean = remotePlaybackState?.value?.isConnected == true
+
+    // While following, the controller player mirrors the remote device volume.
+    private fun hasRemoteVolume(): Boolean = isCastConnected() || isDeviceConnectFollowing()
+
     override fun getDeviceInfo(): DeviceInfo =
-        if (remotePlaybackState?.value?.isConnected == true) {
+        if (hasRemoteVolume()) {
             DeviceInfo
                 .Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
                 .setMinVolume(0)
@@ -838,18 +860,33 @@ class MediaSessionPlayer(
             DeviceInfo.UNKNOWN
         }
 
-    override fun getDeviceVolume(): Int = castVolumePercent(remotePlaybackState?.value?.volume ?: 0f)
+    override fun getDeviceVolume(): Int =
+        castVolumePercent(
+            when {
+                isCastConnected() -> remotePlaybackState?.value?.volume ?: 0f
+                isDeviceConnectFollowing() -> musicPlayer.volume.value
+                else -> 0f
+            },
+        )
 
-    override fun isDeviceMuted(): Boolean = remotePlaybackState?.value?.isConnected == true && getDeviceVolume() == 0
+    override fun isDeviceMuted(): Boolean = hasRemoteVolume() && getDeviceVolume() == 0
 
     override fun setDeviceVolume(
         volume: Int,
         flags: Int,
     ) {
-        if (remotePlaybackState?.value?.isConnected != true) return
         val normalized = volume.coerceIn(0, 100) / 100f
-        remoteVolumeTracker.observe(normalized)
-        onRemoteVolumeChange(normalized)
+        when {
+            isCastConnected() -> {
+                remoteVolumeTracker.observe(normalized)
+                onRemoteVolumeChange(normalized)
+            }
+
+            isDeviceConnectFollowing() -> {
+                remoteVolumeTracker.observe(normalized)
+                deviceConnectInterceptor(DcPlaybackCommand(DcPlaybackAction.VOLUME, volume = normalized), null)
+            }
+        }
     }
 
     override fun setDeviceMuted(
@@ -1008,7 +1045,7 @@ class MediaSessionPlayer(
                     Player.COMMAND_GET_TIMELINE,
                     Player.COMMAND_GET_DEVICE_VOLUME,
                 )
-        if (remotePlaybackState?.value?.isConnected == true) {
+        if (hasRemoteVolume()) {
             builder.addAll(
                 Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
                 Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,

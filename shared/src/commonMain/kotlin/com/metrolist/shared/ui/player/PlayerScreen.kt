@@ -241,6 +241,7 @@ import com.metrolist.shared.ui.components.lyrics.LyricsContrastScrim
 import com.metrolist.shared.ui.components.lyrics.LyricsOffsetEditor
 import com.metrolist.shared.ui.components.nextArtworkUrl
 import com.metrolist.shared.ui.components.playbackMarquee
+import com.metrolist.shared.ui.components.playerBottomButtonOrder
 import com.metrolist.shared.ui.components.playerControlBlend
 import com.metrolist.shared.ui.components.previousArtworkUrl
 import com.metrolist.shared.ui.components.rememberBottomSheetState
@@ -2964,6 +2965,7 @@ fun PlayerScreen(
                                             // The player menu also opens the sleep timer.
                                             showSleepTimerButton = !playerActionsAtBottom,
                                             compactHandleSpace = usesCompactQueuePeek,
+                                            buttonOrder = playerBottomButtonOrder(isTv),
                                         )
                                     }
                                 },

@@ -53,8 +53,8 @@ object AndroidListenTogetherManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val playback = AndroidListenTogetherPlayback(scope)
 
-    @Volatile
-    private var sharedManager: ListenTogetherManager? = null
+    private val sharedManager = MutableStateFlow<ListenTogetherManager?>(null)
+    val managerState = sharedManager.asStateFlow()
 
     private val _isGuestPlaybackLocked = MutableStateFlow(false)
     val isGuestPlaybackLockedFlow: StateFlow<Boolean> = _isGuestPlaybackLocked.asStateFlow()
@@ -62,7 +62,7 @@ object AndroidListenTogetherManager {
     val isGuestPlaybackLocked: Boolean
         get() = _isGuestPlaybackLocked.value
 
-    val currentManager: ListenTogetherManager? get() = sharedManager
+    val currentManager: ListenTogetherManager? get() = sharedManager.value
 
     private val _playbackRequired = MutableStateFlow(false)
     val playbackRequired: StateFlow<Boolean> = _playbackRequired.asStateFlow()
@@ -109,11 +109,11 @@ object AndroidListenTogetherManager {
     }
 
     fun suggestTrack(song: SongItem) {
-        sharedManager?.suggestTrack(song)
+        currentManager?.suggestTrack(song)
     }
 
     suspend fun leaveRoomAndWait(): Boolean {
-        sharedManager?.leaveRoomAndWait() ?: return false
+        currentManager?.leaveRoomAndWait() ?: return false
         return withTimeoutOrNull(20_000L.milliseconds) {
             isGuestPlaybackLockedFlow.first { !it }
             true
@@ -128,11 +128,11 @@ object AndroidListenTogetherManager {
         playerConnection.ensureConnected()
         val replacedPlayer = playback.replace(playerConnection)
         val manager =
-            sharedManager ?: synchronized(this) {
-                sharedManager ?: createManager(applicationContext).also {
-                    sharedManager = it
+            currentManager ?: synchronized(this) {
+                currentManager ?: createManager(applicationContext).also {
                     bindManager(it)
                     notifications = ListenTogetherNotifications(applicationContext, it, scope)
+                    sharedManager.value = it
                 }
             }
         AndroidDeviceConnect.manager.remote.transferBlocked = { manager.hasActiveOrPendingRoom }

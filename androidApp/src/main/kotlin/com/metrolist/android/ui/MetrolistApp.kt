@@ -138,7 +138,6 @@ import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -209,6 +208,7 @@ import com.metrolist.android.ui.screens.HomeSectionScreen
 import com.metrolist.android.ui.screens.IntegrationsScreen
 import com.metrolist.android.ui.screens.LibraryScreen
 import com.metrolist.android.ui.screens.LoginScreen
+import com.metrolist.android.ui.screens.PlayerDeviceConnectSheet
 import com.metrolist.android.ui.screens.PlaylistScreen
 import com.metrolist.android.ui.screens.PodcastScreen
 import com.metrolist.android.ui.screens.RecognitionHistoryScreen
@@ -222,7 +222,6 @@ import com.metrolist.android.ui.screens.settings.BackupRestoreScreen
 import com.metrolist.android.ui.screens.settings.DevtoolsSettingsScreen
 import com.metrolist.android.ui.screens.settings.ListenTogetherBlockedUsersScreen
 import com.metrolist.android.ui.screens.settings.ListenTogetherLogsScreen
-import com.metrolist.android.ui.screens.settings.ListenTogetherScreen
 import com.metrolist.android.ui.screens.settings.ListenTogetherServerScreen
 import com.metrolist.android.ui.screens.settings.ListenTogetherSettingsScreen
 import com.metrolist.android.ui.screens.settings.PlaybackBenchmarkSettingsScreen
@@ -589,6 +588,7 @@ fun MetrolistApp(
             )
         }
         var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
+        var showDeviceConnectSheet by rememberSaveable { mutableStateOf(false) }
         var pendingRoomCode by rememberSaveable { mutableStateOf<String?>(null) }
         var continuePlaybackPromptHandled by rememberSaveable { mutableStateOf(false) }
         var showContinuePlaybackPrompt by rememberSaveable { mutableStateOf(false) }
@@ -726,11 +726,10 @@ fun MetrolistApp(
 
         val playerConnection = playbackViewModel.playerConnection
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
-        var listenTogetherManager by remember(playerConnection) {
-            mutableStateOf(AndroidListenTogetherManager.currentManager)
-        }
+        val listenTogetherManager by AndroidListenTogetherManager.managerState.collectAsState()
         LaunchedEffect(playerConnection, currentRoute) {
-            if (listenTogetherManager != null || Settings.shared.listenTogetherDesktopSession.isNotBlank() ||
+            if (listenTogetherManager != null ||
+                Settings.shared.listenTogetherDesktopSession.isNotBlank() ||
                 currentRoute in
                 setOf(
                     Screen.ListenTogether,
@@ -740,7 +739,7 @@ fun MetrolistApp(
                     Screen.ListenTogetherLogs,
                 )
             ) {
-                listenTogetherManager = AndroidListenTogetherManager.initialize(context, playerConnection)
+                AndroidListenTogetherManager.initialize(context, playerConnection)
             }
         }
         val notInListenTogetherRoom = remember { MutableStateFlow(false) }
@@ -749,20 +748,6 @@ fun MetrolistApp(
             remember(context, playerConnection, listenTogetherManager) {
                 AndroidPlayerPlatform(context.findActivity(), playerConnection, listenTogetherManager)
             }
-        var showDeviceConnectSheet by remember { mutableStateOf(false) }
-        if (showDeviceConnectSheet) {
-            playerPlatform.DeviceConnectSheet(
-                onDismiss = { showDeviceConnectSheet = false },
-                onNavigateToIntegrations = {
-                    showDeviceConnectSheet = false
-                    navigator.navigate(Screen.Integrations)
-                },
-                onNavigateToListenTogether = {
-                    showDeviceConnectSheet = false
-                    navigator.navigate(Screen.ListenTogether)
-                },
-            )
-        }
         val playerViewModel: PlayerViewModel = koinInject()
         val downloadManager: SongDownloadManager = koinInject()
         val database: MusicDatabase = koinInject()
@@ -1020,6 +1005,15 @@ fun MetrolistApp(
             LocalMouseScrollFactors provides rememberMouseScrollFactors(),
             LocalPlaylistAdder provides addToPlaylist,
         ) {
+            if (showDeviceConnectSheet) {
+                PlayerDeviceConnectSheet(
+                    initialRoomCode = pendingRoomCode,
+                    onDismissRequest = {
+                        showDeviceConnectSheet = false
+                        pendingRoomCode = null
+                    },
+                )
+            }
             val appAccountButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                 val accountName = authManager.accountName
                 val accountThumbnail = authManager.accountThumbnail
@@ -1188,12 +1182,6 @@ fun MetrolistApp(
                         libraryViewModel.shared.setActive(libraryActive)
                         onStopOrDispose { libraryViewModel.shared.setActive(false) }
                     }
-                    val listenTogetherVisible = currentRoute == Screen.ListenTogether && !isPlayerExpandedOrExpanding && !isInPipMode
-                    LifecycleResumeEffect(listenTogetherVisible) {
-                        AndroidListenTogetherManager.setScreenVisible(listenTogetherVisible)
-                        onPauseOrDispose { AndroidListenTogetherManager.setScreenVisible(false) }
-                    }
-
                     val isPlayerExpanded = playerBottomSheetState.isExpanded
                     var lyricsVisible by remember { mutableStateOf(false) }
                     val activeImport by PlaylistImportStatusManager.activeImport.collectAsState()
@@ -1271,7 +1259,7 @@ fun MetrolistApp(
 
                             IncomingDestination.ListenTogetherRoom -> {
                                 pendingRoomCode = null
-                                navigator.navigate(Screen.ListenTogether)
+                                showDeviceConnectSheet = true
                             }
 
                             is IncomingDestination.Updates -> {
@@ -1356,7 +1344,7 @@ fun MetrolistApp(
                                 pendingRoomCode = destination.roomCode
                                 pendingOpenPlayer = false
                                 if (hasMedia) playerBottomSheetState.collapseSoft()
-                                navigator.navigate(Screen.ListenTogether)
+                                showDeviceConnectSheet = true
                             }
 
                             is IncomingDestination.PlaylistImport -> {
@@ -1471,12 +1459,19 @@ fun MetrolistApp(
                                 navigationVisible = shouldShowNavigationBar,
                                 containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
                                 onSearchLongClick = { navigator.navigate(Screen.Recognition) },
+                                onOpenListenTogether = {
+                                    pendingRoomCode = null
+                                    showDeviceConnectSheet = true
+                                },
                                 floatingNavigation = useFloatingNavBar,
                                 floatingLeadingContent = {
                                     DeviceConnectFloatingButton(
                                         connected = deviceConnectInSession || inListenTogetherRoom,
                                         followedDeviceName = followedDevice,
-                                        onClick = { showDeviceConnectSheet = true },
+                                        onClick = {
+                                            pendingRoomCode = null
+                                            showDeviceConnectSheet = true
+                                        },
                                     )
                                 },
                                 onFloatingNavigationOccupiedHeightChanged = {
@@ -1649,7 +1644,7 @@ fun MetrolistApp(
                                                     ) {
                                                         TopBarIconButton(
                                                             floating = useFloatingTopBar,
-                                                            onClick = { navigator.navigate(Screen.ListenTogether) },
+                                                            onClick = { showDeviceConnectSheet = true },
                                                             modifier =
                                                                 Modifier.tvFocusHighlight(
                                                                     CircleShape,
@@ -1766,7 +1761,6 @@ fun MetrolistApp(
                                                                 coroutineScope,
                                                                 { pendingSearchQuery },
                                                                 { pendingSearchQuery = null },
-                                                                { pendingRoomCode },
                                                                 floatingActionsBottomInset,
                                                                 homeScrollToTopEvents,
                                                                 libraryScrollToTopEvents,
@@ -2021,8 +2015,9 @@ fun MetrolistApp(
                                         navigator.navigate(Screen.Artist(artistId))
                                     },
                                     onNavigateToListenTogether = {
+                                        pendingRoomCode = null
                                         playerBottomSheetState.collapseSoft()
-                                        navigator.navigate(Screen.ListenTogether)
+                                        showDeviceConnectSheet = true
                                     },
                                     onNavigateToIntegrations = {
                                         playerBottomSheetState.collapseSoft()
@@ -2599,7 +2594,6 @@ fun getEntryProvider(
     // Getters: nav3 keeps a retained entry's content across provider changes, so entries must read the current value.
     pendingSearchQuery: () -> String?,
     onSearchQueryConsumed: () -> Unit,
-    pendingRoomCode: () -> String?,
     floatingActionsBottomInset: State<Dp>,
     homeScrollToTopEvents: SharedFlow<Long>,
     libraryScrollToTopEvents: SharedFlow<Long>,
@@ -2889,14 +2883,12 @@ fun getEntryProvider(
             )
         }
 
+        // Restored back stacks may still contain the former Listen Together destination.
         entry<Screen.ListenTogether>(metadata = navTabMetadata) {
-            ListenTogetherScreen(
-                initialRoomCode = pendingRoomCode(),
-                onNavigateBack = { navigator.goBack() },
-                onNavigateToSettings = { navigator.navigate(Screen.ListenTogetherSettings) },
+            PlayerDeviceConnectSheet(
+                onDismissRequest = { navigator.goBack() },
             )
         }
-
         entry<Screen.ListenTogetherSettings>(metadata = navTabMetadata) {
             ListenTogetherSettingsScreen(
                 onNavigateBack = { navigator.goBack() },
