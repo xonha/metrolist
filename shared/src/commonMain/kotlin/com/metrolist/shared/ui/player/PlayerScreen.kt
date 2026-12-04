@@ -214,9 +214,11 @@ import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.COLLAPSED_ANCHOR
 import com.metrolist.shared.ui.components.CrossfadeArtwork
+import com.metrolist.shared.ui.components.DeviceConnectPlayingOnChip
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.LiquidBackground
 import com.metrolist.shared.ui.components.LoadingScreen
+import com.metrolist.shared.ui.components.LocalDeviceConnectFollowedDevice
 import com.metrolist.shared.ui.components.LocalPlayerArtworkPrefetchUrls
 import com.metrolist.shared.ui.components.LocalPlayerControlBlendMode
 import com.metrolist.shared.ui.components.PlayerMenuAction
@@ -910,6 +912,7 @@ fun PlayerScreen(
             (wantsPlayback && !castState.isConnected && (isPlaybackLoading || playbackResource == null))
     var showDeviceConnectSheet by remember { mutableStateOf(false) }
     val openCastDialog = platform.rememberCastDialogLauncher { showDeviceConnectSheet = true }
+    val followedDevice = LocalDeviceConnectFollowedDevice.current
     val isVideoModeActive by playerConnection?.isVideoModeActive?.collectWhilePlayerActive(isPlayerContentVisible && isScreenVisible)
         ?: remember { mutableStateOf(false) }
     val isVideoModeResolving by playerConnection?.isVideoModeResolving?.collectWhilePlayerActive(isPlayerContentVisible && isScreenVisible)
@@ -2141,6 +2144,14 @@ fun PlayerScreen(
                                                         }
                                                     }
                                                 }
+                                            }
+
+                                            followedDevice?.let { deviceName ->
+                                                DeviceConnectPlayingOnChip(
+                                                    deviceName = deviceName,
+                                                    onClick = { showDeviceConnectSheet = true },
+                                                    modifier = Modifier.padding(bottom = 8.dp),
+                                                )
                                             }
 
                                             Column(
