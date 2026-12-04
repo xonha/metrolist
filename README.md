@@ -4,10 +4,10 @@ A personal fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist) that
 
 ## Branches
 
-- `base` is upstream `main` plus this fork's own changes: the Omarchy fix, Arch packaging and the files in `packaging/fork/`.
-- Each feature lives on its own `feat/*` branch based on upstream `main`, so it can become an upstream pull request.
+- `base` is the latest stable upstream release plus this fork's own changes: the Omarchy fix, Arch packaging and the files in `packaging/fork/`.
+- Each feature lives on its own `feat/*` branch based on upstream, so it can become an upstream pull request.
 - `main` is the default branch and is generated: `base` with every branch from [`packaging/fork/branches`](packaging/fork/branches) merged in order. Do not commit to it directly.
-- `remote` mirrors the upstream `main` commit used to build the fork.
+- `remote` mirrors the upstream commit used to build the fork.
 
 To add or drop a feature, edit `packaging/fork/branches` on `base`. Run these commands in the Lab with the JDK and Android SDK from [Development](docs/development.md):
 
@@ -17,7 +17,7 @@ packaging/fork/sync.sh validate
 packaging/fork/sync.sh publish
 ```
 
-`prepare` rebases `base` onto the fetched upstream commit and merges the fetched features in order. It keeps the resulting commit in a dedicated `metrolist-fork-build` worktree next to the checkout. Set `METROLIST_SYNC_WORKTREE` to use another absolute path, and use the same path for all three commands. Resolve any fresh Git conflicts in that worktree, finish the merge or rebase, and run `prepare` again so Git rerere can reuse the resolution.
+`prepare` fetches upstream and builds on its newest stable release: the highest tag that is exactly `vX.Y.Z`, ignoring suffixed tags such as `-beta`. It prints the upstream ref and commit it used. To build from something else, pass `--upstream`, for example `prepare --upstream main` or `prepare --upstream v14.0.1`. It fails if `base` or a listed feature branch contains upstream commits that are not in the chosen commit, such as a branch rebased onto newer upstream `main` for a pull request. Rebase that branch onto the release, or build from a newer ref. `prepare` then rebases `base` onto the chosen upstream commit and merges the fetched features in order. It keeps the resulting commit in a dedicated `metrolist-fork-build` worktree next to the checkout. Set `METROLIST_SYNC_WORKTREE` to use another absolute path, and use the same path for all three commands. Resolve any fresh Git conflicts in that worktree, finish the merge or rebase, and run `prepare` again so Git rerere can reuse the resolution.
 
 `validate` runs the Android and desktop checks there, keeping the Gradle outputs between runs. It uses the candidate tree as the build revision for these checks and reuses the last passing result when the tree is identical. `publish` updates `base`, `main` and `remote` in one push using the saved commits. If any of those remote branches moved since preparation, prepare and validate again.
 

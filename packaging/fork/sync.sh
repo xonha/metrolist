@@ -2,7 +2,8 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 [prepare|validate|publish]"
+    echo "Usage: $0 [prepare [--upstream <tag|branch|ref>]|validate|publish]"
+    echo "prepare builds on upstream's newest stable vX.Y.Z tag unless --upstream names another ref, such as main."
 }
 
 command=${1:-prepare}
@@ -12,6 +13,12 @@ case "$command" in
     prepare|validate|publish) ;;
     *) usage >&2; exit 2 ;;
 esac
+upstream_ref=
+if [[ "$command" == prepare && "${2:-}" == --upstream ]]; then
+    upstream_ref=${3:-}
+    [[ -n "$upstream_ref" ]] || { usage >&2; exit 2; }
+    shift 2
+fi
 if (( $# > 1 )); then usage >&2; exit 2; fi
 
 fail() {
@@ -27,7 +34,7 @@ exec 9>"$common/fork-sync.lock"
 flock -n 9 || fail 'Another fork sync is running.'
 
 if [[ "$command" == prepare ]]; then
-    git fetch --quiet upstream main
+    git fetch --quiet --tags upstream
     git fetch --quiet --prune origin
 fi
 
@@ -52,7 +59,14 @@ fi
 if [[ "$command" == prepare ]]; then
     git config rerere.enabled true
     git config rerere.autoUpdate true
-    upstream=$(git rev-parse refs/remotes/upstream/main)
+    if [[ -z "$upstream_ref" ]]; then
+        upstream_ref=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+        [[ -n "$upstream_ref" ]] || fail 'No stable upstream release tag found.'
+    fi
+    upstream=$(git rev-parse --verify --quiet "refs/tags/$upstream_ref^{commit}" ||
+        git rev-parse --verify --quiet "refs/remotes/upstream/$upstream_ref^{commit}" ||
+        git rev-parse --verify --quiet "$upstream_ref^{commit}") ||
+        fail "Cannot resolve upstream ref $upstream_ref."
     declare -A origin
     while read -r branch sha; do
         origin["$branch"]=$sha
@@ -60,6 +74,16 @@ if [[ "$command" == prepare ]]; then
     old_base=${origin[base]:?origin/base does not exist}
     old_main=${origin[main]:?origin/main does not exist}
     old_remote=${origin[remote]:?origin/remote does not exist}
+
+    # Reject branches that already contain upstream commits newer than the chosen ref.
+    unreleased=$(git rev-list refs/remotes/upstream/main "^$upstream" | sort)
+    while read -r branch; do
+        [[ -z "$branch" || "$branch" == \#* ]] && continue
+        sha=${origin[$branch]:?origin/$branch does not exist}
+        ahead=$(comm -12 <(printf '%s\n' "$unreleased") <(git rev-list "$sha" "^$upstream" | sort))
+        [[ -z "$ahead" ]] ||
+            fail "origin/$branch contains $(wc -l <<< "$ahead") upstream commits that are not in $upstream_ref ($upstream). Rebase it onto $upstream_ref or build from a newer ref with --upstream."
+    done < <(printf 'base\n'; git show "$old_base:packaging/fork/branches")
 
     rm -f "$state"
     git switch --quiet --detach "$old_base"
@@ -82,7 +106,7 @@ if [[ "$command" == prepare ]]; then
     main=$(git rev-parse HEAD)
     printf '%s %s %s %s %s %s\n' "$base" "$main" "$upstream" "$old_base" "$old_main" "$old_remote" > "$state.new"
     mv "$state.new" "$state"
-    printf 'base %s\nmain %s\nremote %s\nWorktree: %s\n' "$base" "$main" "$upstream" "$work"
+    printf 'Upstream: %s (%s)\nbase %s\nmain %s\nremote %s\nWorktree: %s\n' "$upstream_ref" "$upstream" "$base" "$main" "$upstream" "$work"
     exit 0
 fi
 
