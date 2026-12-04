@@ -74,7 +74,12 @@ class JvmCastManager(
     val devices: StateFlow<List<CastDevice>> = _devices.asStateFlow()
     private val _state = MutableStateFlow(CastState())
     val state: StateFlow<CastState> = _state.asStateFlow()
+    private val _isScanning = MutableStateFlow(false)
+
+    /** True from the start of discovery until its first scan completes, so a UI can tell "searching" from "nothing found". */
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
     private val discovering = AtomicBoolean(false)
+    private val staleIds = mutableSetOf<String>()
     private val discoveryGeneration = AtomicLong()
     private var discoveryJob: Job? = null
     private var sessionStateJob: Job? = null
@@ -88,6 +93,10 @@ class JvmCastManager(
             snapshotFlow { settings.castEnabled }.collect { enabled ->
                 if (!enabled) {
                     stopDiscovery()
+                    synchronized(devicesLock) {
+                        devicesById.clear()
+                        publishDevices()
+                    }
                     discoveryJob?.join()
                     operationLock.withLock {
                         disconnectLocked(stopRemote = true, finalState = _state.value.afterDisconnect())
@@ -99,6 +108,12 @@ class JvmCastManager(
     fun startDiscovery() {
         if (!settings.castEnabled || !discovering.compareAndSet(false, true)) return
         val generation = discoveryGeneration.incrementAndGet()
+        // Devices from the previous session stay visible until this scan has had a chance to confirm them.
+        synchronized(devicesLock) {
+            staleIds.clear()
+            staleIds.addAll(devicesById.keys)
+        }
+        _isScanning.value = true
         val previousDiscovery = discoveryJob
         discoveryJob =
             scope.launch(Dispatchers.IO) {
@@ -135,6 +150,7 @@ class JvmCastManager(
                                 )
                             }
                         }
+                        finishFirstScan(generation)
                         delay(DISCOVERY_INTERVAL_MS.milliseconds)
                     }
                 } finally {
@@ -147,9 +163,19 @@ class JvmCastManager(
         discovering.set(false)
         discoveryGeneration.incrementAndGet()
         discoveryJob?.cancel()
+        _isScanning.value = false
+    }
+
+    // The first scan has completed: drop remembered devices that did not answer it.
+    private fun finishFirstScan(generation: Long) {
         synchronized(devicesLock) {
-            devicesById.clear()
-            publishDevices()
+            if (generation != discoveryGeneration.get()) return
+            if (staleIds.isNotEmpty()) {
+                devicesById.keys.removeAll(staleIds)
+                staleIds.clear()
+                publishDevices()
+            }
+            _isScanning.value = false
         }
     }
 
@@ -592,6 +618,7 @@ class JvmCastManager(
         synchronized(devicesLock) {
             if (!settings.castEnabled || !discovering.get() || generation != discoveryGeneration.get()) return
             devicesById[device.id] = device
+            staleIds.remove(device.id)
             publishDevices()
         }
     }
@@ -668,6 +695,7 @@ class JvmCastManager(
         synchronized(devicesLock) {
             if (!settings.castEnabled || !discovering.get() || generation != discoveryGeneration.get()) return
             devicesById.replaceDlnaDevices(visible)
+            staleIds.removeAll(visible.map { it.id }.toSet())
             publishDevices()
         }
     }

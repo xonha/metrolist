@@ -88,6 +88,7 @@ class DeviceConnectManager
         private val localAddressProvider: () -> Set<String> = { getLocalIpV4Addresses().toSet() },
         private val pairingTimeSource: TimeSource = TimeSource.Monotonic,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        private val manualPairingAllowed: Boolean = true,
     ) {
         constructor(
             serverPort: Int = 0,
@@ -97,6 +98,7 @@ class DeviceConnectManager
             AccountIdentity::snapshot,
             { buildLocalDeviceInfo(localDeviceType) },
             requestedServerPort = serverPort,
+            manualPairingAllowed = false,
         )
 
         enum class PeerState {
@@ -339,7 +341,7 @@ class DeviceConnectManager
                 _state.value = _state.value.copy(accountLinkedDevices = emptyList())
             }
             lifecycleMutex.withLock {
-                if (!settings.deviceConnectEnabled && _state.value.serverRunning) disposeLocked()
+                if (!manualPairingEnabled && _state.value.serverRunning) disposeLocked()
             }
         }
 
@@ -541,7 +543,11 @@ class DeviceConnectManager
         // Guarded by stateMutex; duplicate sockets represent one playback participant.
         private val playbackPeers = mutableSetOf<String>()
 
+        private val manualPairingEnabled: Boolean
+            get() = manualPairingAllowed && settings.deviceConnectEnabled
+
         suspend fun enable(context: Any?) {
+            if (!manualPairingAllowed) return
             settings.deviceConnectEnabled = true
             enableRuntime(context)
         }
@@ -556,7 +562,7 @@ class DeviceConnectManager
             ) {
                 stateMutex.withLock { _state.value = _state.value.copy(requiresPermission = true) }
             }
-            if (!settings.deviceConnectEnabled) return
+            if (!manualPairingEnabled) return
             if (!canUseLocalNetwork) {
                 stateMutex.withLock {
                     _state.value = _state.value.copy(requiresPermission = true)
@@ -569,9 +575,9 @@ class DeviceConnectManager
 
         private suspend fun enableRuntime(context: Any?) =
             lifecycleMutex.withLock {
-                if (!settings.deviceConnectEnabled && !accountLinkAllowed()) return@withLock
+                if (!manualPairingEnabled && !accountLinkAllowed()) return@withLock
                 if (_state.value.enabled) {
-                    if (settings.deviceConnectEnabled && discovery == null) {
+                    if (manualPairingEnabled && discovery == null) {
                         localInfo?.let { startDiscovery(it, _state.value.serverPort) }
                     }
                     return@withLock
@@ -613,7 +619,7 @@ class DeviceConnectManager
                             pairedDevices = pairedDevices,
                         )
                 }
-                if (settings.deviceConnectEnabled) startDiscovery(local, actualPort)
+                if (manualPairingEnabled) startDiscovery(local, actualPort)
                 startHeartbeat()
                 logInfo("DeviceConnect enabled on port $actualPort (id=${local.deviceId}).")
             }
@@ -623,7 +629,7 @@ class DeviceConnectManager
             scope.launch {
                 val disposed =
                     lifecycleMutex.withLock {
-                        if (settings.deviceConnectEnabled) {
+                        if (manualPairingEnabled) {
                             false
                         } else if (accountLinkKey != null && accountLinkAllowed()) {
                             stopDiscovery()
@@ -697,7 +703,7 @@ class DeviceConnectManager
         }
 
         fun pair(deviceId: String) {
-            if (!settings.deviceConnectEnabled) return
+            if (!manualPairingEnabled) return
             scope.launch {
                 val peer =
                     stateMutex.withLock {
@@ -715,7 +721,7 @@ class DeviceConnectManager
         }
 
         fun connectDirect(address: String) {
-            if (!settings.deviceConnectEnabled) return
+            if (!manualPairingEnabled) return
             val endpoint =
                 parseDeviceConnectEndpoint(address) ?: run {
                     logWarn("Direct connection rejected: \"$address\" is not a LAN or VPN IPv4:port or [IPv6]:port endpoint.")
@@ -738,7 +744,7 @@ class DeviceConnectManager
                         val due = autoConnectRetry.isDue(deviceId, autoConnectNowMs())
                         current
                             .takeIf {
-                                retryable && paired && due && settings.deviceConnectEnabled && _state.value.enabled
+                                retryable && paired && due && manualPairingEnabled && _state.value.enabled
                             }?.let { peer ->
                                 val endpoint = discoveredEndpoints.first(deviceId)
                                 if (endpoint != null) {
@@ -844,7 +850,7 @@ class DeviceConnectManager
         }
 
         fun rescan() {
-            if (!settings.deviceConnectEnabled) return
+            if (!manualPairingEnabled) return
             val running = _state.value.serverRunning
             val port = _state.value.serverPort
             if (!running || port <= 0 || localInfo == null) {
@@ -874,7 +880,7 @@ class DeviceConnectManager
                         port = port,
                         onFailure = { onServerFailure(srv, it) },
                         onChannel = { channel ->
-                            if (settings.deviceConnectEnabled) handleIncomingChannel(channel) else channel.close()
+                            if (manualPairingEnabled) handleIncomingChannel(channel) else channel.close()
                         },
                         onAccountChannel = { channel -> handleIncomingChannel(channel, accountMode = true) },
                     )
@@ -1003,7 +1009,7 @@ class DeviceConnectManager
                     val info = localInfo ?: return@withLock
                     val state = _state.value
                     if (
-                        !settings.deviceConnectEnabled ||
+                        !manualPairingEnabled ||
                         !state.enabled ||
                         !state.serverRunning ||
                         state.serverPort !in 1..65535
@@ -1497,7 +1503,7 @@ class DeviceConnectManager
             lifecycleMutex.withLock {
                 val info = localInfo ?: return
                 val port = _state.value.serverPort
-                if (!settings.deviceConnectEnabled || !_state.value.serverRunning || port <= 0) return
+                if (!manualPairingEnabled || !_state.value.serverRunning || port <= 0) return
                 logInfo("Retrying service discovery after a failure or a missing paired device.")
                 stopDiscovery()
                 startDiscovery(info, port)
@@ -1517,7 +1523,7 @@ class DeviceConnectManager
                 }
                 logInfo("Local network changed; restarting service discovery.")
                 stopDiscovery()
-                if (settings.deviceConnectEnabled) localInfo?.let { startDiscovery(it, current.serverPort) }
+                if (manualPairingEnabled) localInfo?.let { startDiscovery(it, current.serverPort) }
                 accountLinkKey?.let { restartAccountDiscovery(it) }
             }
         }
@@ -3120,7 +3126,7 @@ class DeviceConnectManager
                             refreshAccountIdentity()
                             logInfo("Rescanning for devices…")
                             stopDiscovery()
-                            if (settings.deviceConnectEnabled) startDiscovery(info, state.serverPort)
+                            if (manualPairingEnabled) startDiscovery(info, state.serverPort)
                         }
                         connected
                     }

@@ -55,9 +55,9 @@ Settings and server management require the switch but not a username. Creating o
 
 The entry screen starts a room with one button, lists nearby rooms and reveals a code field on request. Without a saved username, a room uses the YouTube account name, then the channel handle, then the Device Connect name or the system device name. The fallback is not saved, so signing in later changes it. Hosts approve joins and song suggestions automatically by default; the Listen Together settings switch either back to manual approval.
 
-While hosting, Android and desktop advertise the room code and host name over mDNS as `_metrolist-jam._tcp`, with a placeholder port because guests never connect to the host. They browse that service only while the entry screen or the player device picker is open. Joining a nearby room goes through the room server like a typed code. This works with Device Connect off, but Android 17 needs the local network permission. iOS neither advertises nor browses. The device picker starts a room in one tap and opens the Listen Together screen, offers code entry and shows the current room while in one. With floating navigation, the Android device button is the Listen Together entry point and turns primary while in a room; the top bar keeps its Listen Together button only for attached bars.
+While hosting, Android and desktop advertise the room code and host name over mDNS as `_metrolist-jam._tcp`, with a placeholder port because guests never connect to the host. They browse that service only while the entry screen or the player device picker is open. Joining a nearby room goes through the room server like a typed code. This works with Device Connect off, but Android 17 needs the local network permission. iOS neither advertises nor browses. On Android, the device picker contains the Listen Together entry form, nearby rooms and active-room controls in a fixed footer. The sheet wraps its content up to the available height. Connected devices appear above the footer only when present; only the available-device list scrolls, starting at the bottom. Invitations open the same sheet with a Join invitation action. Manual code entry opens with eight empty cells and can be collapsed from its heading. The gear beside the display name opens Listen Together settings inside the sheet, where the name can be edited. The system Back action or a downward swipe dismisses the sheet.
 
-The room screen's Invite friends button opens the Android share sheet with the room link; desktop copies the link.
+The Invite button opens the Android share sheet with the room link; desktop copies the link. In the Android sheet, tap the room code to copy it, or use End session or Leave beside Invite.
 
 ## Invitation links
 
@@ -65,7 +65,7 @@ Room invitations use `https://metrolist.cc/listen?code=<code>` or `https://metro
 
 Android video start positions are read from the normalized media target, including timestamps inside Metrolist `/open?url=` wrappers. A wrapper-level timestamp does not override the target. Direct Metrolist `/watch` links retain `#t=` fragments.
 
-Android and iOS validate eight-character room codes in HTTPS invitations and `metrolist://listen-together/<code>`. Android also accepts shared text. Active-room changes require confirmation; dismissing keeps the current room. Invitations prefill the join form.
+Android and iOS validate eight-character room codes in HTTPS invitations and `metrolist://listen-together/<code>`. Android also accepts shared text. Active-room changes require confirmation; dismissing keeps the current room. Invitations offer a separate join action.
 
 Packaged Windows launches register `metrolist://` per user and forward URLs to an existing instance. Both `metrolist://listen?code=ABCDEFGH` and `metrolist://listen-together/ABCDEFGH` reach the invitation handler. Development runs do not register. Relaunch after moving a portable directory to update its path. Installer registration and uninstall cleanup need companion MetrolistManager support.
 

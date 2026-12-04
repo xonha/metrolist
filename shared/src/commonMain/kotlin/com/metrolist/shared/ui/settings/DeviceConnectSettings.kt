@@ -32,16 +32,11 @@ data class DeviceConnectSettingsHost(
     val state: StateFlow<DeviceConnectManager.State>,
     val playbackState: StateFlow<DcSyncState>,
     val permissionRequired: Boolean = false,
-    val onEnabledChange: (Boolean) -> Unit,
     val onRequestPermission: () -> Unit = {},
     val onAccountLinkEnabledChange: (Boolean) -> Unit,
     val onResetAccountLink: () -> Unit,
     val onRetry: () -> Unit,
     val onUpdateName: (String) -> Unit,
-    val onRescan: () -> Unit,
-    val onConnectDirect: (String) -> Unit,
-    val onPair: (String) -> Unit,
-    val onCancelPairing: (String) -> Unit,
     val onForget: (String) -> Unit,
 )
 
@@ -51,9 +46,7 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
     // State changes must rebuild the registry that owns these rows.
     val state by host.state.collectAsState()
     val playbackState by host.playbackState.collectAsState()
-    val manualEnabled = Settings.shared.deviceConnectEnabled
     val accountLinkEnabled = Settings.shared.deviceConnectAccountLinkEnabled
-    val enabled = manualEnabled || accountLinkEnabled
     val pairedIds = state.pairedDevices.mapTo(mutableSetOf()) { it.deviceId }
     val accountLinkedIds = state.accountLinkedDevices.mapTo(mutableSetOf()) { it.deviceId }
     val visiblePeerIds = state.peers.mapTo(mutableSetOf()) { it.id }
@@ -62,7 +55,7 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
     page(
         id = SettingsPageId.DEVICE_CONNECT,
         title = stringResource(Res.string.device_connect_title),
-        subtitle = settingsPageSubtitle(stringResource(Res.string.settings_device_connect_overview), integrationStatus(enabled)),
+        subtitle = settingsPageSubtitle(stringResource(Res.string.settings_device_connect_overview), integrationStatus(accountLinkEnabled)),
         icon = MetrolistIcons.Outlined.AccountTree,
         tone = SettingsTone.BLUE,
     ) {
@@ -104,16 +97,7 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                 ) {}
             }
         }
-        group("deviceConnectMaster", "") {
-            mainSwitch(
-                id = "deviceConnectEnabled",
-                title = stringResource(Res.string.device_connect_enable),
-                checked = manualEnabled,
-                description = stringResource(Res.string.device_connect_summary),
-                onCheckedChange = host.onEnabledChange,
-            )
-        }
-        group("deviceConnectSettings", stringResource(Res.string.settings), enabled = enabled) {
+        group("deviceConnectSettings", stringResource(Res.string.settings), enabled = accountLinkEnabled) {
             text(
                 id = "deviceConnectName",
                 title = stringResource(Res.string.device_connect_name_label),
@@ -144,13 +128,6 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                     description = stringResource(Res.string.device_connect_server_failed),
                 ) { host.onRetry() }
             }
-            action(
-                id = "deviceConnectRescan",
-                title = stringResource(Res.string.device_connect_rescan),
-                description = if (state.discoveryFailed) stringResource(Res.string.device_connect_discovery_failed) else null,
-                enabled = state.serverRunning,
-                onClick = host.onRescan,
-            )
             if (playbackState.error != null || (playbackState.sessionId != null && !playbackState.playbackAvailable)) {
                 custom("deviceConnectPlaybackStatus", stringResource(Res.string.device_connect_title)) {
                     Column(Modifier.padding(16.dp)) { DeviceConnectPlaybackStatus(playbackState) }
@@ -188,29 +165,11 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                         if (peer.id in accountLinkedIds && !paired) {
                             stringResource(Res.string.device_connect_account_link_device)
                         } else {
-                            stringResource(if (paired) Res.string.device_connect_forget else Res.string.device_connect_pair)
+                            if (paired) stringResource(Res.string.device_connect_forget) else null
                         },
-                    enabled =
-                        paired || (
-                            manualEnabled && (
-                                pairingRequest == null && peer.state != DeviceConnectManager.PeerState.CONNECTING &&
-                                    peer.state != DeviceConnectManager.PeerState.HANDSHAKING &&
-                                    peer.state != DeviceConnectManager.PeerState.CONNECTED &&
-                                    peer.state != DeviceConnectManager.PeerState.DISCONNECTED &&
-                                    peer.state != DeviceConnectManager.PeerState.ACCOUNT_MISMATCH
-                            )
-                        ),
+                    enabled = paired,
                     confirmationMessage = if (paired) stringResource(Res.string.device_connect_forget_message) else null,
-                ) {
-                    if (paired) host.onForget(peer.id) else host.onPair(peer.id)
-                }
-                if (pairingRequest != null) {
-                    action(
-                        id = "deviceConnectCancel:${peer.id}",
-                        title = stringResource(Res.string.cancel),
-                        description = peer.name.ifBlank { peer.id },
-                    ) { host.onCancelPairing(pairingRequest.requestId) }
-                }
+                ) { host.onForget(peer.id) }
             }
             offlinePairedDevices.forEach { device ->
                 action(
@@ -226,30 +185,6 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                     confirmationMessage = stringResource(Res.string.device_connect_forget_message),
                 ) { host.onForget(device.deviceId) }
             }
-        }
-        group("deviceConnectAdvanced", stringResource(Res.string.advanced), enabled = manualEnabled) {
-            custom(
-                "deviceConnectDirect",
-                stringResource(Res.string.device_connect_direct_title),
-                enabled =
-                    manualEnabled && state.serverRunning,
-            ) {
-                if (manualEnabled) {
-                    Column(Modifier.padding(16.dp)) {
-                        if (state.serverRunning) {
-                            DeviceConnectDirectConnection(state, host.onConnectDirect)
-                        } else {
-                            Text(stringResource(Res.string.device_connect_direct_title))
-                        }
-                    }
-                }
-            }
-            action(
-                id = "deviceConnectInfo",
-                title = stringResource(Res.string.device_connect_beta),
-                description = if (state.anonymous) stringResource(Res.string.device_connect_signed_out_pairing) else null,
-                enabled = false,
-            ) {}
         }
     }
 }

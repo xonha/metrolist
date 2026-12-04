@@ -1654,8 +1654,10 @@
     <string name="listen_together_nearby_room">%1$s's Jam</string>
     <!-- Translators: Secondary button that reveals the room code field on the Listen Together screen. -->
     <string name="listen_together_join_with_code">Join with a code</string>
+    <string name="listen_together_hide_room_code">Hide room code entry</string>
+    <string name="listen_together_join_invitation">Join invitation</string>
     <!-- Translators: Button that shares the Listen Together room link with other apps. -->
-    <string name="listen_together_invite">Invite friends</string>
+    <string name="listen_together_invite">Invite</string>
     <!-- Translators: Title of the Listen Together room screen. -->
     <string name="listen_together_room">Room</string>
     <!-- Translators: Status next to a connected user in a Listen Together room. -->
@@ -5084,7 +5086,7 @@
     <string name="device_connect_sync_stale_queue">The queue changed. Try again.</string>
     <string name="device_connect_sync_too_large">This queue is too large to sync.</string>
     <string name="device_connect_this_device_label">This device</string>
-    <string name="device_connect_pair_hint">To pair a new device, open Integrations in Settings.</string>
+    <string name="device_connect_account_link_picker_hint">To link your devices, open Integrations in Settings.</string>
     <string name="device_connect_unshareable_queue">This queue contains local files and cannot be shared.</string>
     <!-- Translators: Heading for the Canvas animated artwork source order setting. -->
     <string name="canvas_content_order">Canvas content order</string>
@@ -5161,6 +5163,8 @@
     <string name="available_devices">Available devices</string>
     <string name="no_device_connected">No device connected</string>
     <string name="no_other_devices_nearby">No other devices nearby</string>
+    <!-- Translators: Shown in the available devices list while Metrolist is still looking for devices to cast to. -->
+    <string name="searching_for_devices">Searching for devices…</string>
     <string name="no_device_found">No device found</string>
     <string name="no_compatible_devices">No compatible Google Cast, FCast, DLNA, or Metrolist device found.</string>
     <string name="playlist_order_original">Playlist order</string>

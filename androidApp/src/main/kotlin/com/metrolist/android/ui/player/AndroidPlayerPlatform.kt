@@ -473,8 +473,6 @@ class AndroidPlayerPlatform(
         onNavigateToListenTogether: () -> Unit,
     ) = PlayerDeviceConnectSheet(
         onDismissRequest = onDismiss,
-        onNavigateToIntegrations = onNavigateToIntegrations,
-        onNavigateToListenTogether = onNavigateToListenTogether,
         fallbackPlayerConnection = playerConnection,
     )
 
