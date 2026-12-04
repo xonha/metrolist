@@ -330,7 +330,7 @@ class DeviceConnectManager
             val attempts = stateMutex.withLock { accountConnectionJobs.toList() }
             attempts.forEach { it.cancel() }
             attempts.forEach { it.join() }
-            oldDiscovery?.close()
+            closeAccountDiscovery(oldDiscovery)
             val sessions = stateMutex.withLock { connections.values.filter { it.accountAuthenticated } }
             sessions.forEach { it.close(intentional = true, sendBye = false) }
             withTimeoutOrNull(2_000.milliseconds) { sessions.forEach { it.awaitClosed() } }
@@ -343,8 +343,17 @@ class DeviceConnectManager
             }
         }
 
+        private suspend fun closeAccountDiscovery(discovery: DeviceDiscoveryController?) {
+            try {
+                discovery?.close()
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                logWarn("mDNS close failed: ${error.message}", error)
+            }
+        }
+
         private suspend fun restartAccountDiscovery(key: ByteArray) {
-            accountDiscovery?.close()
+            closeAccountDiscovery(accountDiscovery)
             accountDiscovery = null
             val epoch = nowMs() / ACCOUNT_DISCOVERY_PERIOD
             val alias = deviceConnectAccountAlias()
