@@ -2,8 +2,8 @@
  * Metrolist Project (C) 2026
  * Licensed under GPL-3.0 | See git history for contributors
  *
- * LAN discovery via Android NsdManager. The local service advertises its opaque id,
- * display name, and coarse device type; authenticated metadata is exchanged after pairing.
+ * LAN discovery via Android NsdManager. Manual discovery advertises display metadata;
+ * account discovery advertises only a rotating alias and opaque account tag.
  */
 
 package com.metrolist.shared.deviceconnect
@@ -61,14 +61,15 @@ actual class DeviceDiscoveryController actual constructor(
         deviceName: String,
         port: Int,
         deviceType: DeviceConnectDeviceType,
+        accountTag: String,
     ) {
         localDeviceId = deviceId
         val info =
             NsdServiceInfo().apply {
-                serviceName = "metrolist-$deviceId-$serviceInstanceId"
+                serviceName = if (accountTag.isNotEmpty()) "metrolist-$deviceId" else "metrolist-$deviceId-$serviceInstanceId"
                 serviceType = DeviceConnectManager.SERVICE_TYPE
                 setPort(port)
-                deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType).forEach(::setAttribute)
+                deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType, accountTag).forEach(::setAttribute)
             }
         lateinit var listener: NsdManager.RegistrationListener
         lateinit var shutdown: AndroidNsdShutdownBarrier
@@ -333,7 +334,8 @@ actual class DeviceDiscoveryController actual constructor(
         Logger.d(TAG, "mDNS resolved ${service.serviceName} -> $host:${service.port}")
         val deviceName = deviceConnectNameFromTxtRecord { attr(service, it) }
         val deviceType = deviceConnectTypeFromTxtRecord { attr(service, it) }
-        val device = DiscoveredDevice(service.serviceName, deviceId, deviceName, host, service.port, deviceType)
+        val accountTag = attr(service, DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY).orEmpty()
+        val device = DiscoveredDevice(service.serviceName, deviceId, deviceName, host, service.port, deviceType, accountTag)
         synchronized(discoveryLock) {
             if (
                 !discovering ||

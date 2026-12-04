@@ -298,6 +298,13 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
             ) {
                 settings.showCachedPlaylist = it
             }
+            switch(
+                "showDeviceConnect",
+                stringResource(Res.string.appearance_show_device_connect_playlist),
+                checked = settings.showDeviceConnectPlaylist,
+            ) {
+                settings.showDeviceConnectPlaylist = it
+            }
         }
         if (host.homeSections.isNotEmpty()) {
             group(

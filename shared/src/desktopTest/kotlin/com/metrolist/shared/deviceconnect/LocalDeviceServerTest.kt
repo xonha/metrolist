@@ -37,9 +37,9 @@ class LocalDeviceServerTest {
             val server = LocalDeviceServer()
             val client = createDeviceConnectHttpClient()
             val port =
-                server.start(0, onFailure = {}) { channel ->
+                server.start(0, onFailure = {}, onChannel = { channel ->
                     channel.incoming.firstOrNull()?.let { channel.send(it) }
-                }
+                })
             try {
                 withTimeout(5_000.milliseconds) {
                     for (host in listOf("127.0.0.1", "::1")) {
@@ -58,7 +58,7 @@ class LocalDeviceServerTest {
     @Test
     fun startsOnAnEphemeralPortAndReleasesIt() {
         val server = LocalDeviceServer()
-        val port = server.start(0, onFailure = {}) {}
+        val port = server.start(0, onFailure = {}, onChannel = {})
         assertTrue(port > 0)
 
         server.stop()
@@ -70,7 +70,7 @@ class LocalDeviceServerTest {
     fun startsOnTheRequestedPortAndReleasesIt() {
         val requestedPort = ServerSocket(0).use { it.localPort }
         val server = LocalDeviceServer()
-        val port = server.start(requestedPort, onFailure = {}) {}
+        val port = server.start(requestedPort, onFailure = {}, onChannel = {})
         assertEquals(requestedPort, port)
 
         server.stop()
@@ -84,10 +84,10 @@ class LocalDeviceServerTest {
         val port = occupied.localPort
         val server = LocalDeviceServer()
         try {
-            assertFails { server.start(port, onFailure = {}) {} }
+            assertFails { server.start(port, onFailure = {}, onChannel = {}) }
             occupied.close()
 
-            assertEquals(port, server.start(port, onFailure = {}) {})
+            assertEquals(port, server.start(port, onFailure = {}, onChannel = {}))
         } finally {
             occupied.close()
             server.stop()
@@ -103,8 +103,8 @@ class LocalDeviceServerTest {
             }
         val server = LocalDeviceServer()
         try {
-            server.start(firstPort, onFailure = {}) {}
-            server.start(secondPort, onFailure = {}) {}
+            server.start(firstPort, onFailure = {}, onChannel = {})
+            server.start(secondPort, onFailure = {}, onChannel = {})
 
             ServerSocket(firstPort).use { assertTrue(it.isBound) }
         } finally {
@@ -114,8 +114,8 @@ class LocalDeviceServerTest {
 
     @Test
     fun acceptsMaximumFrameAndRejectsOversizedFrame() {
-        assertEquals(DEVICE_CONNECT_MAX_FRAME_BYTES.toInt(), sendFrame(DEVICE_CONNECT_MAX_FRAME_BYTES.toInt())?.length)
-        assertNull(sendFrame(DEVICE_CONNECT_MAX_FRAME_BYTES.toInt() + 1))
+        assertEquals((2 * DEVICE_CONNECT_MAX_FRAME_BYTES).toInt(), sendFrame((2 * DEVICE_CONNECT_MAX_FRAME_BYTES).toInt())?.length)
+        assertNull(sendFrame((2 * DEVICE_CONNECT_MAX_FRAME_BYTES).toInt() + 1))
     }
 
     @Test
@@ -123,18 +123,60 @@ class LocalDeviceServerTest {
         runBlocking {
             val server = LocalDeviceServer()
             val client = createDeviceConnectHttpClient()
-            val maximum = "x".repeat(DEVICE_CONNECT_MAX_FRAME_BYTES.toInt())
+            val maximum = "x".repeat((2 * DEVICE_CONNECT_MAX_FRAME_BYTES).toInt())
             val port =
-                server.start(0, onFailure = {}) { channel ->
+                server.start(0, onFailure = {}, onChannel = { channel ->
                     channel.send(maximum)
                     channel.send(maximum + "x")
                     channel.incoming.firstOrNull()
-                }
+                })
             try {
                 withTimeout(2_000.milliseconds) {
                     client.webSocket(host = "127.0.0.1", port = port, path = "/connect") {
                         assertEquals(maximum, assertIs<Frame.Text>(incoming.receive()).readText())
                         assertIs<FrameTooBigException>(incoming.receiveCatching().exceptionOrNull())
+                    }
+                }
+            } finally {
+                client.close()
+                server.stop()
+            }
+        }
+
+    @Test
+    fun accountRouteIsOptInAndAwaitsItsHandler() =
+        runBlocking {
+            val server = LocalDeviceServer()
+            val client = createDeviceConnectHttpClient()
+            try {
+                val legacyPort = server.start(0, onFailure = {}, onChannel = {})
+                withTimeout(5_000.milliseconds) {
+                    assertFails {
+                        client.webSocket(host = "127.0.0.1", port = legacyPort, path = "/account-connect") {}
+                    }
+                }
+                val port =
+                    server.start(
+                        0,
+                        onFailure = {},
+                        onChannel = { channel ->
+                            channel.incoming.firstOrNull()?.let { channel.send("legacy:$it") }
+                        },
+                        onAccountChannel = { channel ->
+                            channel.incoming.firstOrNull()?.let { channel.send(it) }
+                        },
+                    )
+                withTimeout(5_000.milliseconds) {
+                    for (host in listOf("127.0.0.1", "::1")) {
+                        client.webSocket(host = host, port = port, path = "/connect") {
+                            send("echo")
+                            assertEquals("legacy:echo", assertIs<Frame.Text>(incoming.receive()).readText())
+                        }
+                        client.webSocket(host = host, port = port, path = "/account-connect") {
+                            val encryptedEnvelope = "x".repeat(90 * 1024)
+                            send(encryptedEnvelope)
+                            assertEquals(encryptedEnvelope, assertIs<Frame.Text>(incoming.receive()).readText())
+                        }
                     }
                 }
             } finally {
@@ -149,17 +191,17 @@ class LocalDeviceServerTest {
             val server = LocalDeviceServer()
             val client = createDeviceConnectHttpClient()
             val port =
-                server.start(0, onFailure = {}) { channel ->
+                server.start(0, onFailure = {}, onChannel = { channel ->
                     received.complete(runCatching { channel.incoming.firstOrNull() })
-                }
+                })
             try {
                 withTimeout(2_000.milliseconds) {
                     client.webSocket(host = "127.0.0.1", port = port, path = "/connect") {
                         send("x".repeat(size))
-                        if (size > DEVICE_CONNECT_MAX_FRAME_BYTES) incoming.receiveCatching() else received.await()
+                        if (size > 2 * DEVICE_CONNECT_MAX_FRAME_BYTES) incoming.receiveCatching() else received.await()
                     }
                     val result = received.await()
-                    if (size > DEVICE_CONNECT_MAX_FRAME_BYTES) {
+                    if (size > 2 * DEVICE_CONNECT_MAX_FRAME_BYTES) {
                         assertIs<FrameTooBigException>(result.exceptionOrNull())
                         null
                     } else {

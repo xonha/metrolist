@@ -76,6 +76,7 @@ import com.metrolist.shared.generated.resources.listen_together_guest_solo
 import com.metrolist.shared.playback.ffmpeg.LinuxAudioOutput
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.CollectionHeaderNavigation
+import com.metrolist.shared.ui.components.DeviceConnectAccountLinkSnackbar
 import com.metrolist.shared.ui.components.LoadingScreen
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.UnavailableSongSnackbar
@@ -135,6 +136,7 @@ fun AppContentHost(
     }
     LyricsTranslationSnackbar(AppState.snackbarHostState, LyricsState.lyricsTranslationFailures)
     ListenTogetherGlobalEvents(ListenTogetherState.listenTogetherManager) { AppState.snackbarHostState.showSnackbar(it) }
+    DeviceConnectAccountLinkSnackbar(DesktopDeviceConnect.manager) { AppState.snackbarHostState.showSnackbar(it) }
     val deviceConnectState by DesktopDeviceConnect.manager.state.collectAsState()
     DeviceConnectPairingHost(
         state = deviceConnectState,
