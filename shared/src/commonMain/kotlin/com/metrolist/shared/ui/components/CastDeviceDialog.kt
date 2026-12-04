@@ -41,7 +41,6 @@ fun CastDeviceDialog(
     onDisconnect: () -> Unit,
     deviceState: DeviceConnectManager.State? = null,
     syncState: DcSyncState = DcSyncState(),
-    onEnableDeviceConnect: (() -> Unit)? = null,
     onTransferTo: (String) -> Unit = {},
 ) {
     if (!Settings.shared.castEnabled) return
@@ -66,7 +65,6 @@ fun CastDeviceDialog(
                 onClose = onDismiss,
                 deviceState = deviceState,
                 syncState = syncState,
-                onEnableDeviceConnect = onEnableDeviceConnect,
                 onTransferTo = onTransferTo,
                 modifier = Modifier.heightIn(max = 640.dp),
             )

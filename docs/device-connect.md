@@ -4,7 +4,7 @@
 
 Device Connect uses authenticated encrypted JSON under `shared/src/commonMain/kotlin/com/metrolist/shared/deviceconnect/`. It does not use Listen Together protobufs. The audible target owns playback; controllers send commands and display state.
 
-Android and desktop expose it in Integrations and the player device picker. Manual pairing defaults off. Disabling both modes stops discovery, listeners, sessions and retries without deleting paired devices. iOS does not expose it because its cryptography is unimplemented.
+Android and desktop expose Device Connect in Integrations and the player device picker. Devices link through the same YouTube Music account; the fork does not offer manual pairing or direct IP connections.
 
 Connection and pairing changes update the open settings page. Activate a paired device's row to forget it, including with a TV remote. Choose the playback target in the player device picker; pairing alone does not move audio.
 
@@ -24,7 +24,7 @@ Discovery advertises a random alias and a tag derived from the key that changes 
 
 Reset rotates the key on every marker playlist. It is not selective revocation: peers keep the old key until their next refresh, and any device with account access can fetch the new key. A newly authenticated account device shows an in-app snackbar.
 
-## Direct connections
+## Legacy direct connections
 
 Connect by IP address accepts the listener's current ephemeral port with `IPv4:port` or `[IPv6]:port`. It supports private IPv4, shared IPv4 space `100.64.0.0/10` and local IPv6. Public addresses and hostnames are blocked. Multicast discovery is unnecessary, but the firewall/VPN must permit peer traffic. Re-enter the endpoint after losing a manual connection.
 

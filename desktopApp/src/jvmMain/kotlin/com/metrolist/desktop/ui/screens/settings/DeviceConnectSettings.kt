@@ -17,23 +17,13 @@ import kotlinx.coroutines.launch
 internal fun rememberDeviceConnectSettingsHost(): DeviceConnectSettingsHost {
     val manager = DesktopDeviceConnect.manager
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Settings.shared.deviceConnectEnabled) {
-        if (Settings.shared.deviceConnectEnabled) manager.refreshPairingState()
-    }
     return DeviceConnectSettingsHost(
         state = manager.state,
         playbackState = manager.remote.state,
-        onEnabledChange = { enabled ->
-            if (enabled) scope.launch { manager.enable(Unit) } else manager.disable()
-        },
         onAccountLinkEnabledChange = { Settings.shared.deviceConnectAccountLinkEnabled = it },
         onResetAccountLink = manager::resetAccountLink,
         onRetry = { scope.launch { manager.restoreIfEnabled(Unit) } },
         onUpdateName = manager::updateDeviceName,
-        onRescan = manager::rescan,
-        onConnectDirect = manager::connectDirect,
-        onPair = manager::pair,
-        onCancelPairing = manager::rejectPairing,
         onForget = { id -> scope.launch { manager.forget(id) } },
     )
 }

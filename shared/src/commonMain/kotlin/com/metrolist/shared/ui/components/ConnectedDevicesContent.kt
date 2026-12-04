@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -58,11 +59,11 @@ import com.metrolist.shared.generated.resources.app_name
 import com.metrolist.shared.generated.resources.available_devices
 import com.metrolist.shared.generated.resources.close
 import com.metrolist.shared.generated.resources.connected_devices
+import com.metrolist.shared.generated.resources.device_connect_account_link_picker_hint
 import com.metrolist.shared.generated.resources.device_connect_default_device
 import com.metrolist.shared.generated.resources.device_connect_default_device_description
 import com.metrolist.shared.generated.resources.device_connect_enable
 import com.metrolist.shared.generated.resources.device_connect_grant_permission
-import com.metrolist.shared.generated.resources.device_connect_pair_hint
 import com.metrolist.shared.generated.resources.disconnect_cast
 import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.listen_together_connected
@@ -76,6 +77,7 @@ import com.metrolist.shared.generated.resources.no_device_found
 import com.metrolist.shared.generated.resources.no_other_devices_nearby
 import com.metrolist.shared.generated.resources.none
 import com.metrolist.shared.generated.resources.scrobble_connecting
+import com.metrolist.shared.generated.resources.searching_for_devices
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.listentogether.ListenTogetherDeviceSection
@@ -93,12 +95,12 @@ fun ConnectedDevicesContent(
     modifier: Modifier = Modifier,
     deviceState: DeviceConnectManager.State? = null,
     syncState: DcSyncState = DcSyncState(),
-    onEnableDeviceConnect: (() -> Unit)? = null,
     onTransferTo: (String) -> Unit = {},
-    permissionRequired: Boolean = false,
     onOpenIntegrations: (() -> Unit)? = null,
     closeButtonModifier: Modifier = Modifier,
     listenTogether: ListenTogetherDeviceSection? = null,
+    embedded: Boolean = false,
+    searching: Boolean = false,
 ) {
     val activeCast = castState.device.takeIf { Settings.shared.castEnabled && castState.status != CastConnectionStatus.DISCONNECTED }
     val availableCast = devices.filter { Settings.shared.castEnabled && it.id != activeCast?.id }
@@ -108,44 +110,30 @@ fun ConnectedDevicesContent(
     val empty = activeCast == null && activePeer == null && availableCast.isEmpty() && availablePeers.isEmpty()
     val connectingLabel = stringResource(Res.string.scrobble_connecting)
     Column(
-        modifier.fillMaxWidth().verticalScrollWithDrag(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().then(
+            if (embedded) Modifier else Modifier.verticalScrollWithDrag(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(
-                    Res.string.connected_devices,
-                ),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier =
-                    Modifier.weight(1f).semantics {
-                        heading()
-                    },
-            )
-            FilledTonalIconButton(onClick = onClose, modifier = closeButtonModifier, shapes = IconButtonDefaults.shapes()) {
-                Icon(MetrolistIcons.Outlined.Close, stringResource(Res.string.close))
+        if (!embedded) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(
+                        Res.string.connected_devices,
+                    ),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier =
+                        Modifier.weight(1f).semantics {
+                            heading()
+                        },
+                )
+                FilledTonalIconButton(onClick = onClose, modifier = closeButtonModifier, shapes = IconButtonDefaults.shapes()) {
+                    Icon(MetrolistIcons.Outlined.Close, stringResource(Res.string.close))
+                }
             }
         }
         listenTogether?.let { ListenTogetherDevices(it) }
-        if (empty) {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                DeviceEmblem(large = true)
-                Text(
-                    stringResource(Res.string.no_device_found),
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    stringResource(Res.string.no_compatible_devices),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
+        val connectedContent: @Composable () -> Unit = {
             DeviceSectionTitle(stringResource(Res.string.listen_together_connected))
             if (activeCast == null && activePeer == null) {
                 EmptyDeviceSection(stringResource(Res.string.no_device_connected))
@@ -184,14 +172,21 @@ fun ConnectedDevicesContent(
                     }
                 }
             }
-            DeviceSectionTitle(stringResource(Res.string.available_devices))
+        }
+        val availableContent: @Composable () -> Unit = {
             if (availableCast.isEmpty() && availablePeers.isEmpty()) {
-                Text(
-                    stringResource(Res.string.no_other_devices_nearby),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (searching) LoadingIndicator(Modifier.size(24.dp))
+                    Text(
+                        stringResource(if (searching) Res.string.searching_for_devices else Res.string.no_other_devices_nearby),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     val count = availableCast.size + availablePeers.size
@@ -220,13 +215,46 @@ fun ConnectedDevicesContent(
                 }
             }
         }
+        if (embedded) {
+            Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
+                DeviceSectionTitle(stringResource(Res.string.available_devices))
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), reverseScrolling = true),
+                ) {
+                    availableContent()
+                }
+            }
+            if (activeCast != null || activePeer != null) connectedContent()
+        } else if (empty) {
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                DeviceEmblem(large = true)
+                Text(
+                    stringResource(Res.string.no_device_found),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    stringResource(Res.string.no_compatible_devices),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            connectedContent()
+            DeviceSectionTitle(stringResource(Res.string.available_devices))
+            availableContent()
+        }
         castState.error
             ?.takeIf {
                 Settings.shared.castEnabled
             }?.let { Text(stringResource(it.stringResource), color = MaterialTheme.colorScheme.error) }
         if (syncState.error != null || syncState.controllerIds.isNotEmpty()) DeviceConnectPlaybackStatus(syncState)
-        if (deviceState != null) {
-            val pairedDevices = (deviceState.pairedDevices + deviceState.accountLinkedDevices).distinctBy { it.deviceId }
+        if (!embedded && deviceState != null) {
+            val pairedDevices = deviceState.accountLinkedDevices
             if (pairedDevices.isNotEmpty()) {
                 var defaultDeviceId by Settings.shared::deviceConnectDefaultDeviceId
                 var showDefaults by remember { mutableStateOf(false) }
@@ -260,17 +288,8 @@ fun ConnectedDevicesContent(
                     }
                 }
             }
-            if (!deviceState.enabled && onEnableDeviceConnect != null) {
-                Button(onClick = onEnableDeviceConnect, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
-                    Text(
-                        stringResource(
-                            if (permissionRequired) Res.string.device_connect_grant_permission else Res.string.device_connect_enable,
-                        ),
-                    )
-                }
-            }
             Text(
-                stringResource(Res.string.device_connect_pair_hint),
+                stringResource(Res.string.device_connect_account_link_picker_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (onOpenIntegrations != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

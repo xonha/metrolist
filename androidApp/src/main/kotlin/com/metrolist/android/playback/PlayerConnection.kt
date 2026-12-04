@@ -331,6 +331,9 @@ class PlayerConnection(
     private val _castDevices = MutableStateFlow<List<CastDevice>>(emptyList())
     override val castDevices: StateFlow<List<CastDevice>> = _castDevices.asStateFlow()
 
+    private val _castScanning = MutableStateFlow(false)
+    val castScanning: StateFlow<Boolean> = _castScanning.asStateFlow()
+
     private val _castState = MutableStateFlow(CastState())
     override val castState: StateFlow<CastState> = _castState.asStateFlow()
 
@@ -566,6 +569,9 @@ class PlayerConnection(
         }
         scope.launch {
             service.castManager.devices.collect { _castDevices.value = it }
+        }
+        scope.launch {
+            service.castManager.isScanning.collect { _castScanning.value = it }
         }
         scope.launch {
             service.castManager.state.collect { state ->

@@ -184,11 +184,11 @@ private fun DeviceConnectPanelSurface(
     val syncState by manager.remote.state.collectAsState()
     val castState by PlayerState.castManager.state.collectAsState()
     val castDevices by PlayerState.castManager.devices.collectAsState()
+    val castScanning by PlayerState.castManager.isScanning.collectAsState()
     DisposableEffect(Settings.shared.castEnabled) {
         if (Settings.shared.castEnabled) PlayerState.startCastDiscovery()
         onDispose(PlayerState::stopCastDiscovery)
     }
-    val scope = rememberCoroutineScope()
     val deviceConnectPaneTitle = stringResource(Res.string.device_connect_picker_title)
     val listenTogetherManager = ListenTogetherState.listenTogetherManager
     val listenTogether =
@@ -220,12 +220,12 @@ private fun DeviceConnectPanelSurface(
     ) {
         ConnectedDevicesContent(
             devices = castDevices,
+            searching = castScanning,
             castState = castState,
             onDeviceClick = PlayerState::castTo,
             onDisconnectCast = PlayerState::disconnectCast,
             deviceState = state,
             syncState = syncState,
-            onEnableDeviceConnect = { scope.launch { manager.enable(Unit) } },
             onTransferTo = manager.remote::transferTo,
             onClose = { UiState.showDeviceConnectPanel = false },
             onOpenIntegrations = {

@@ -17,12 +17,10 @@ fun DesktopCastDialog(onDismiss: () -> Unit) {
     val manager = DesktopDeviceConnect.manager
     val deviceState by manager.state.collectAsState()
     val syncState by manager.remote.state.collectAsState()
-    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { manager.refreshPairingState() }
     CastDeviceDialog(
         deviceState = deviceState,
         syncState = syncState,
-        onEnableDeviceConnect = { scope.launch { manager.enable(Unit) } },
         onTransferTo = manager.remote::transferTo,
         devices = devices,
         state = state,

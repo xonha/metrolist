@@ -94,6 +94,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -105,7 +107,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -160,6 +164,7 @@ import com.metrolist.shared.generated.resources.listen_together_enter_code_hint
 import com.metrolist.shared.generated.resources.listen_together_enter_code_title
 import com.metrolist.shared.generated.resources.listen_together_entry_subtitle
 import com.metrolist.shared.generated.resources.listen_together_error
+import com.metrolist.shared.generated.resources.listen_together_hide_room_code
 import com.metrolist.shared.generated.resources.listen_together_host
 import com.metrolist.shared.generated.resources.listen_together_host_action
 import com.metrolist.shared.generated.resources.listen_together_host_card_desc
@@ -169,6 +174,7 @@ import com.metrolist.shared.generated.resources.listen_together_how_it_works_bod
 import com.metrolist.shared.generated.resources.listen_together_how_it_works_bullets
 import com.metrolist.shared.generated.resources.listen_together_invitation_leave_message
 import com.metrolist.shared.generated.resources.listen_together_invite
+import com.metrolist.shared.generated.resources.listen_together_join_invitation
 import com.metrolist.shared.generated.resources.listen_together_join_tab
 import com.metrolist.shared.generated.resources.listen_together_join_with_code
 import com.metrolist.shared.generated.resources.listen_together_leave
@@ -255,6 +261,7 @@ import com.metrolist.shared.listentogether.ListenTogetherSuggestion
 import com.metrolist.shared.listentogether.ListenTogetherText
 import com.metrolist.shared.listentogether.NearbyListenTogetherRoom
 import com.metrolist.shared.listentogether.defaultListenTogetherUsername
+import com.metrolist.shared.listentogether.isListenTogetherRoomCode
 import com.metrolist.shared.listentogether.listenTogetherControls
 import com.metrolist.shared.listentogether.network.RejectionReasons
 import com.metrolist.shared.listentogether.network.RoomState
@@ -305,6 +312,7 @@ fun ListenTogetherScreen(
     onDebugUpload: (() -> Unit)? = null,
     initialRoomCode: String? = null,
     onShareText: ((String) -> Unit)? = null,
+    devicesContent: (@Composable (Modifier) -> Unit)? = null,
 ) {
     if (!Settings.shared.listenTogetherEnabled) {
         LaunchedEffect(Unit) { onNavigateBack?.invoke() }
@@ -327,7 +335,7 @@ fun ListenTogetherScreen(
     val pendingJoinRequests by manager.pendingJoinRequests.collectAsState()
     val pendingSuggestions by manager.pendingSuggestions.collectAsState()
     val pendingQueueImport by manager.pendingQueueImport.collectAsState()
-    var roomCode by remember(manager, initialRoomCode) { mutableStateOf(initialRoomCode.orEmpty()) }
+    var roomCode by remember(manager, initialRoomCode) { mutableStateOf("") }
     var invitationHandled by remember(manager, initialRoomCode) { mutableStateOf(false) }
     var roomCodeError by remember { mutableStateOf<String?>(null) }
     val invalidRoomCode = stringResource(Res.string.invalid_room_code)
@@ -347,13 +355,19 @@ fun ListenTogetherScreen(
             onCopyText = onCopyText,
             onShareText = onShareText,
             bottomInset = bottomInset,
+            devicesContent = devicesContent,
         )
     } else {
         ListenTogetherCreateJoinScreen(
             username = username.ifBlank { defaultListenTogetherUsername() },
             nearbyRooms = rememberNearbyListenTogetherRooms(manager.nearby),
             roomCode = roomCode,
-            initialJoinMode = !initialRoomCode.isNullOrBlank(),
+            onJoinInvitation =
+                initialRoomCode?.takeIf(::isListenTogetherRoomCode)?.let { code ->
+                    {
+                        manager.joinRoom(code)
+                    }
+                },
             connectionState = connectionState,
             joinRequestPending = joinRequestPending,
             joinRequestSubmitted = joinRequestSubmitted,
@@ -377,6 +391,7 @@ fun ListenTogetherScreen(
             onNavigateToSettings = onNavigateToSettings,
             bottomInset = bottomInset,
             onDebugUpload = onDebugUpload,
+            devicesContent = devicesContent,
         )
     }
 
@@ -880,7 +895,7 @@ private fun ListenTogetherCreateJoinScreen(
     username: String,
     nearbyRooms: List<NearbyListenTogetherRoom>,
     roomCode: String,
-    initialJoinMode: Boolean,
+    onJoinInvitation: (() -> Unit)?,
     connectionState: ListenTogetherConnectionState,
     joinRequestPending: Boolean,
     joinRequestSubmitted: Boolean,
@@ -895,12 +910,13 @@ private fun ListenTogetherCreateJoinScreen(
     onNavigateToSettings: () -> Unit,
     bottomInset: Dp,
     onDebugUpload: (() -> Unit)?,
+    devicesContent: (@Composable (Modifier) -> Unit)?,
 ) {
     val isConnecting =
         connectionState == ListenTogetherConnectionState.CONNECTING ||
             connectionState == ListenTogetherConnectionState.RECONNECTING
     val enabled = !isConnecting && !joinRequestPending
-    var joinMode by remember(initialJoinMode) { mutableStateOf(initialJoinMode) }
+    var joinMode by remember(onJoinInvitation != null) { mutableStateOf(false) }
     var showUsernameDialog by remember { mutableStateOf(false) }
 
     PopupVisibility(visible = showUsernameDialog) {
@@ -919,16 +935,17 @@ private fun ListenTogetherCreateJoinScreen(
 
     ListenTogetherScaffold(
         onNavigateBack = onNavigateBack,
+        embedded = devicesContent != null,
         title = "",
     ) { paddingValues ->
         BoxWithConstraints(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .then(if (devicesContent == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                     .padding(paddingValues)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
-            val twoPane = isTwoPane(maxWidth, maxHeight)
+            val twoPane = devicesContent == null && isTwoPane(maxWidth, maxHeight)
             val paneWidth = if (twoPane) maxWidth / 2 else maxWidth
             val compact = paneWidth < CompactWidth
             val listPadding =
@@ -939,103 +956,138 @@ private fun ListenTogetherCreateJoinScreen(
                     bottom = 24.dp + bottomInset,
                 )
 
-            val headerItems: LazyListScope.() -> Unit = {
-                item {
-                    HeroHeader(compact = compact, onIconDoubleTap = onDebugUpload)
-                }
-            }
-            val formItems: LazyListScope.() -> Unit = {
-                item {
-                    UsernameRow(
-                        username = username,
-                        onEdit = { showUsernameDialog = true },
-                    )
-                }
-                item {
-                    ExpressiveButton(
-                        onClick = onCreateRoom,
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(Res.string.listen_together_start_jam))
-                    }
-                }
-                if (nearbyRooms.isNotEmpty()) {
+            val headerItems =
+                buildList<JamSectionItem> {
                     item {
-                        SectionTitle(stringResource(Res.string.listen_together_nearby))
-                    }
-                    nearbyRooms.forEach { room ->
-                        item(key = room.roomCode) {
-                            NearbyRoomRow(
-                                room = room,
-                                enabled = enabled,
-                                onJoin = { onJoinNearby(room.roomCode) },
-                            )
+                        if (devicesContent == null) {
+                            HeroHeader(compact = compact, onIconDoubleTap = onDebugUpload)
+                        } else {
+                            SectionTitle(stringResource(Res.string.listen_together))
                         }
                     }
                 }
-                if (joinMode) {
+            val formItems =
+                buildList<JamSectionItem> {
                     item {
-                        TabHeading(
-                            title = stringResource(Res.string.listen_together_enter_code_title),
-                            hint = stringResource(Res.string.listen_together_enter_code_hint),
+                        UsernameRow(
+                            username = username,
+                            settingsAction = devicesContent != null,
+                            onClick = if (devicesContent == null) ({ showUsernameDialog = true }) else onNavigateToSettings,
                         )
                     }
-                    item {
-                        RoomCodeInput(
-                            value = roomCode,
-                            onValueChange = onRoomCodeChange,
-                            error = roomCodeError,
-                            large = true,
-                        )
+                    onJoinInvitation?.let { join ->
+                        item {
+                            ExpressiveButton(onClick = join, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(Res.string.listen_together_join_invitation))
+                            }
+                        }
+                    }
+                    if (nearbyRooms.isNotEmpty()) {
+                        item {
+                            SectionTitle(stringResource(Res.string.listen_together_nearby))
+                        }
+                        nearbyRooms.forEach { room ->
+                            item(key = room.roomCode) {
+                                NearbyRoomRow(
+                                    room = room,
+                                    enabled = enabled,
+                                    onJoin = { onJoinNearby(room.roomCode) },
+                                )
+                            }
+                        }
+                    }
+                    if (joinMode) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) {
+                                        TabHeading(
+                                            title = stringResource(Res.string.listen_together_enter_code_title),
+                                            hint = stringResource(Res.string.listen_together_enter_code_hint),
+                                        )
+                                    }
+                                    if (devicesContent != null) {
+                                        val keyboard = LocalSoftwareKeyboardController.current
+                                        IconButton(
+                                            onClick = {
+                                                keyboard?.hide()
+                                                joinMode = false
+                                            },
+                                            shapes = IconButtonDefaults.shapes(),
+                                        ) {
+                                            Icon(
+                                                MetrolistIcons.Outlined.KeyboardArrowUp,
+                                                contentDescription = stringResource(Res.string.listen_together_hide_room_code),
+                                            )
+                                        }
+                                    }
+                                }
+                                RoomCodeInput(
+                                    value = roomCode,
+                                    onValueChange = onRoomCodeChange,
+                                    error = roomCodeError,
+                                    large = devicesContent == null,
+                                    requestFocus = devicesContent != null,
+                                )
+                                ExpressiveButton(
+                                    onClick = onJoinRoom,
+                                    enabled = enabled && roomCode.length == ROOM_CODE_LENGTH,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(Res.string.join_room))
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            ExpressiveOutlinedButton(
+                                onClick = {
+                                    onRoomCodeChange("")
+                                    joinMode = true
+                                },
+                                enabled = enabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(Res.string.listen_together_join_with_code))
+                            }
+                        }
                     }
                     item {
                         ExpressiveButton(
-                            onClick = onJoinRoom,
-                            enabled = enabled && roomCode.length == ROOM_CODE_LENGTH,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(Res.string.join_room))
-                        }
-                    }
-                } else {
-                    item {
-                        ExpressiveOutlinedButton(
-                            onClick = { joinMode = true },
+                            onClick = onCreateRoom,
                             enabled = enabled,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(stringResource(Res.string.listen_together_join_with_code))
+                            Text(stringResource(Res.string.listen_together_start_jam))
                         }
                     }
-                }
-                item {
-                    JoinStatusText(connectionState, joinRequestPending, joinRequestSubmitted)
-                }
-                if (joinRequestPending) {
                     item {
-                        TextButton(onClick = onCancelJoin, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(Res.string.cancel))
+                        JoinStatusText(connectionState, joinRequestPending, joinRequestSubmitted)
+                    }
+                    if (joinRequestPending) {
+                        item {
+                            TextButton(onClick = onCancelJoin, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
+                                Text(stringResource(Res.string.cancel))
+                            }
                         }
                     }
+                    if (devicesContent == null) item { SettingsNavigationCard(onClick = onNavigateToSettings) }
                 }
-                item {
-                    SettingsNavigationCard(onClick = onNavigateToSettings)
-                }
-            }
 
-            if (twoPane) {
+            if (devicesContent != null) {
+                FixedJamLayout(devicesContent, headerItems + formItems, listPadding)
+            } else if (twoPane) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     DragScrollableColumn(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentPadding = listPadding,
                         verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) { headerItems() }
+                    ) { jamItems(headerItems) }
                     DragScrollableColumn(
                         modifier = Modifier.weight(1f).fillMaxHeight().imePadding(),
                         contentPadding = listPadding,
                         verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) { formItems() }
+                    ) { jamItems(formItems) }
                 }
             } else {
                 DragScrollableColumn(
@@ -1043,9 +1095,41 @@ private fun ListenTogetherCreateJoinScreen(
                     contentPadding = listPadding,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    headerItems()
-                    formItems()
+                    jamItems(headerItems)
+                    jamItems(formItems)
                 }
+            }
+        }
+    }
+}
+
+private class JamSectionItem(
+    val key: Any?,
+    val content: @Composable () -> Unit,
+)
+
+private fun MutableList<JamSectionItem>.item(
+    key: Any? = null,
+    content: @Composable () -> Unit,
+) {
+    add(JamSectionItem(key, content))
+}
+
+private fun LazyListScope.jamItems(sections: List<JamSectionItem>) {
+    sections.forEach { section -> item(key = section.key) { section.content() } }
+}
+
+@Composable
+private fun FixedJamLayout(
+    devices: @Composable (Modifier) -> Unit,
+    sections: List<JamSectionItem>,
+    padding: PaddingValues,
+) {
+    Column(Modifier.fillMaxWidth().imePadding().padding(padding)) {
+        devices(Modifier.weight(1f, fill = false))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            sections.forEachIndexed { index, section ->
+                key(section.key ?: index) { section.content() }
             }
         }
     }
@@ -1172,7 +1256,8 @@ private fun ErrorText(message: String) {
 @Composable
 private fun UsernameRow(
     username: String,
-    onEdit: () -> Unit,
+    settingsAction: Boolean,
+    onClick: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
@@ -1218,22 +1303,28 @@ private fun UsernameRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(
-                    onClick = onEdit,
-                    modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight).tvFocusHighlight(CircleShape),
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                ) {
-                    Icon(
-                        imageVector = MetrolistIcons.Outlined.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(
-                        text = stringResource(Res.string.edit),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                if (settingsAction) {
+                    IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes()) {
+                        Icon(MetrolistIcons.Outlined.Settings, contentDescription = stringResource(Res.string.settings))
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onClick,
+                        modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight).tvFocusHighlight(CircleShape),
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    ) {
+                        Icon(
+                            imageVector = MetrolistIcons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(
+                            text = stringResource(Res.string.edit),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }
@@ -1319,8 +1410,11 @@ private fun RoomCodeInput(
     error: String?,
     large: Boolean = false,
     length: Int = ROOM_CODE_LENGTH,
+    requestFocus: Boolean = false,
 ) {
     val textFieldState = rememberTextFieldState(initialText = value)
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(requestFocus) { if (requestFocus) focusRequester.requestFocus() }
     val latestValue by rememberUpdatedState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     LaunchedEffect(value) {
@@ -1388,6 +1482,7 @@ private fun RoomCodeInput(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused }
                         .semantics { contentDescription = label },
                 decorator = { innerTextField ->
@@ -1459,6 +1554,7 @@ private fun ListenTogetherRoomScreen(
     onCopyText: (label: String, text: String) -> Unit,
     onShareText: ((String) -> Unit)?,
     bottomInset: Dp,
+    devicesContent: (@Composable (Modifier) -> Unit)?,
 ) {
     val isHost = listenTogetherControls(Settings.shared.listenTogetherEnabled, role, inRoom = true).canModerate
     val authenticated by manager.roomAuthenticated.collectAsState()
@@ -1479,6 +1575,7 @@ private fun ListenTogetherRoomScreen(
 
     ListenTogetherScaffold(
         onNavigateBack = onNavigateBack,
+        embedded = devicesContent != null,
         title = stringResource(Res.string.listen_together_room),
         actions = {
             var isShiftPressed by remember { mutableStateOf(false) }
@@ -1531,11 +1628,11 @@ private fun ListenTogetherRoomScreen(
         BoxWithConstraints(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .then(if (devicesContent == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                     .padding(paddingValues)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
-            val twoPane = isTwoPane(maxWidth, maxHeight)
+            val twoPane = devicesContent == null && isTwoPane(maxWidth, maxHeight)
             val listPadding =
                 PaddingValues(
                     start = ListenTogetherScreenPadding,
@@ -1544,147 +1641,163 @@ private fun ListenTogetherRoomScreen(
                     bottom = 24.dp + bottomInset,
                 )
 
-            val codeItems: LazyListScope.() -> Unit = {
-                item {
-                    RoomCodeCard(
-                        roomCode = roomState.roomCode,
-                        onInvite = {
-                            val link = manager.roomLink(useParty = false) ?: ShareUrls.party(roomState.roomCode, false)
-                            onShareText?.invoke(link) ?: onCopyText(copyLinkLabel, link)
-                        },
-                        onCopyCode = { onCopyText(copyCodeLabel, roomState.roomCode) },
-                    )
-                }
-            }
-            val peopleItems: LazyListScope.() -> Unit = {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SectionTitle(stringResource(Res.string.listen_together_participants))
-                            Text(
-                                status,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            val codeItems =
+                buildList<JamSectionItem> {
+                    if (devicesContent != null) {
+                        item { SectionTitle(stringResource(Res.string.listen_together)) }
+                        item {
+                            val username by manager.username.collectAsState()
+                            UsernameRow(
+                                username = username.ifBlank { defaultListenTogetherUsername() },
+                                settingsAction = true,
+                                onClick = onNavigateToSettings,
                             )
                         }
-                        ConnectedUsersCard(
-                            users = users,
-                            hostId = roomState.hostId,
+                    }
+                    item {
+                        RoomCodeCard(
+                            roomCode = roomState.roomCode,
+                            onInvite = {
+                                val link = manager.roomLink(useParty = false) ?: ShareUrls.party(roomState.roomCode, false)
+                                onShareText?.invoke(link) ?: onCopyText(copyLinkLabel, link)
+                            },
+                            onCopyCode = { onCopyText(copyCodeLabel, roomState.roomCode) },
                             isHost = isHost,
-                            currentUserId = manager.userId.collectAsState().value,
-                            onKick = manager::kickUser,
-                            onBlock = manager::blockUser,
+                            onLeave = if (devicesContent != null) manager::leaveRoom else null,
                         )
                     }
                 }
-                if (isHost && pendingJoinRequests.isNotEmpty()) {
+            val peopleItems =
+                buildList<JamSectionItem> {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SectionTitle(stringResource(Res.string.listen_together_pending_users))
-                            Spacer(modifier = Modifier.height(2.dp))
-                            pendingJoinRequests.forEach { request ->
-                                key(request.userId) {
-                                    PendingJoinRequestRow(
-                                        request = request,
-                                        enabled = authenticated,
-                                        onApprove = { manager.approveJoin(request.userId) },
-                                        onReject = { manager.rejectJoin(request.userId) },
-                                    )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SectionTitle(stringResource(Res.string.listen_together_participants))
+                                Text(
+                                    status,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                            ConnectedUsersCard(
+                                users = users,
+                                hostId = roomState.hostId,
+                                isHost = isHost,
+                                currentUserId = manager.userId.collectAsState().value,
+                                onKick = manager::kickUser,
+                                onBlock = manager::blockUser,
+                            )
+                        }
+                    }
+                    if (isHost && pendingJoinRequests.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SectionTitle(stringResource(Res.string.listen_together_pending_users))
+                                Spacer(modifier = Modifier.height(2.dp))
+                                pendingJoinRequests.forEach { request ->
+                                    key(request.userId) {
+                                        PendingJoinRequestRow(
+                                            request = request,
+                                            enabled = authenticated,
+                                            onApprove = { manager.approveJoin(request.userId) },
+                                            onReject = { manager.rejectJoin(request.userId) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (isHost && pendingSuggestions.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SectionTitle(stringResource(Res.string.listen_together_pending_suggestions))
+                                Spacer(modifier = Modifier.height(2.dp))
+                                pendingSuggestions.forEach { suggestion ->
+                                    key(suggestion.id) {
+                                        PendingSuggestionRow(
+                                            suggestion = suggestion,
+                                            enabled = authenticated,
+                                            onApprove = { manager.approveSuggestion(suggestion.id) },
+                                            onReject = { manager.rejectSuggestion(suggestion.id) },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                if (isHost && pendingSuggestions.isNotEmpty()) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SectionTitle(stringResource(Res.string.listen_together_pending_suggestions))
-                            Spacer(modifier = Modifier.height(2.dp))
-                            pendingSuggestions.forEach { suggestion ->
-                                key(suggestion.id) {
-                                    PendingSuggestionRow(
-                                        suggestion = suggestion,
-                                        enabled = authenticated,
-                                        onApprove = { manager.approveSuggestion(suggestion.id) },
-                                        onReject = { manager.rejectSuggestion(suggestion.id) },
-                                    )
+            val playerItems =
+                buildList<JamSectionItem> {
+                    if (connectionState == ListenTogetherConnectionState.ERROR) {
+                        item {
+                            Column {
+                                if (!isHost) Text(stringResource(Res.string.listen_together_connection_lost_guest))
+                                TextButton(
+                                    onClick = manager::retryConnection,
+                                    shapes = ButtonDefaults.shapes(),
+                                ) { Text(stringResource(Res.string.retry)) }
+                            }
+                        }
+                    }
+                    submittedSuggestions.forEach { (id, track) ->
+                        item(key = id) {
+                            Column {
+                                Text(track.title, style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(Res.string.listen_together_suggestion_waiting))
+                            }
+                        }
+                    }
+                    failedTrack?.let { track ->
+                        item {
+                            Column {
+                                Text(track.title, style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(Res.string.listen_together_track_load_failed))
+                                TextButton(onClick = manager::retryRoomTrack, enabled = authenticated, shapes = ButtonDefaults.shapes()) {
+                                    Text(stringResource(Res.string.retry))
                                 }
                             }
                         }
                     }
-                }
-            }
-            val playerItems: LazyListScope.() -> Unit = {
-                if (connectionState == ListenTogetherConnectionState.ERROR) {
-                    item {
-                        Column {
-                            if (!isHost) Text(stringResource(Res.string.listen_together_connection_lost_guest))
-                            TextButton(
-                                onClick = manager::retryConnection,
-                                shapes = ButtonDefaults.shapes(),
-                            ) { Text(stringResource(Res.string.retry)) }
+                    if (devicesContent == null) {
+                        roomState.currentTrack?.takeIf { it.id != failedTrack?.id }?.let { track ->
+                            item { NowPlayingCard(track = track, positionMs = roomState.position) }
                         }
-                    }
-                }
-                submittedSuggestions.forEach { (id, track) ->
-                    item(key = id) {
-                        Column {
-                            Text(track.title, style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(Res.string.listen_together_suggestion_waiting))
-                        }
-                    }
-                }
-                failedTrack?.let { track ->
-                    item {
-                        Column {
-                            Text(track.title, style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(Res.string.listen_together_track_load_failed))
-                            TextButton(onClick = manager::retryRoomTrack, enabled = authenticated, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(Res.string.retry))
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                                LeaveRoomButton(isHost, manager::leaveRoom, Modifier.widthIn(min = 200.dp))
                             }
                         }
                     }
                 }
-                roomState.currentTrack?.takeIf { it.id != failedTrack?.id }?.let { track ->
-                    item {
-                        NowPlayingCard(track = track, positionMs = roomState.position)
-                    }
+            val settingsItems =
+                buildList<JamSectionItem> {
+                    if (devicesContent == null) item { SettingsNavigationCard(onClick = onNavigateToSettings) }
                 }
-                item {
-                    LeaveRoomButton(
-                        isHost = isHost,
-                        onClick = manager::leaveRoom,
-                    )
-                }
-            }
-            val settingsItems: LazyListScope.() -> Unit = {
-                item {
-                    SettingsNavigationCard(onClick = onNavigateToSettings)
-                }
-            }
 
-            if (twoPane) {
+            if (devicesContent != null) {
+                FixedJamLayout(devicesContent, codeItems + peopleItems + playerItems, listPadding)
+            } else if (twoPane) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     DragScrollableColumn(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentPadding = listPadding,
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        codeItems()
-                        playerItems()
+                        jamItems(codeItems)
+                        jamItems(playerItems)
                     }
                     DragScrollableColumn(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentPadding = listPadding,
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        peopleItems()
-                        settingsItems()
+                        jamItems(peopleItems)
+                        jamItems(settingsItems)
                     }
                 }
             } else {
@@ -1693,10 +1806,10 @@ private fun ListenTogetherRoomScreen(
                     contentPadding = listPadding,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    codeItems()
-                    peopleItems()
-                    playerItems()
-                    settingsItems()
+                    jamItems(codeItems)
+                    jamItems(peopleItems)
+                    jamItems(playerItems)
+                    jamItems(settingsItems)
                 }
             }
         }
@@ -1764,32 +1877,28 @@ private fun NowPlayingCard(
 private fun LeaveRoomButton(
     isHost: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        contentAlignment = Alignment.Center,
+    ExpressiveButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
     ) {
-        ExpressiveButton(
-            onClick = onClick,
-            modifier = Modifier.widthIn(min = 200.dp),
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-        ) {
-            Icon(
-                imageVector = MetrolistIcons.AutoMirrored.Outlined.Logout,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-            Text(
-                text = stringResource(if (isHost) Res.string.listen_together_end_session else Res.string.listen_together_leave),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Icon(
+            imageVector = MetrolistIcons.AutoMirrored.Outlined.Logout,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+        Text(
+            text = stringResource(if (isHost) Res.string.listen_together_end_session else Res.string.listen_together_leave),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1799,8 +1908,13 @@ private fun ListenTogetherScaffold(
     onNavigateBack: (() -> Unit)?,
     title: String,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    embedded: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    if (embedded) {
+        content(PaddingValues())
+        return
+    }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val navigationIcon: @Composable () -> Unit = {
         if (onNavigateBack != null) {
@@ -1866,6 +1980,8 @@ private fun RoomCodeCard(
     roomCode: String,
     onInvite: () -> Unit,
     onCopyCode: () -> Unit,
+    isHost: Boolean,
+    onLeave: (() -> Unit)?,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1874,17 +1990,32 @@ private fun RoomCodeCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            modifier = Modifier.fillMaxWidth().padding(if (onLeave == null) 20.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                stringResource(Res.string.listen_together_room_code),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (onLeave == null) {
+                Text(
+                    stringResource(Res.string.listen_together_room_code),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 text = roomCode.chunked(4).joinToString(" "),
+                modifier =
+                    if (onLeave == null) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                onClickLabel = stringResource(Res.string.listen_together_copy_code),
+                                role = Role.Button,
+                                onClick = onCopyCode,
+                            ).tvFocusHighlight(CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    },
                 style = MaterialTheme.typography.headlineLarge,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -1893,19 +2024,38 @@ private fun RoomCodeCard(
                 maxLines = 1,
                 softWrap = false,
             )
-            ExpressiveButton(onClick = onInvite) {
-                Icon(
-                    imageVector = MetrolistIcons.Outlined.Share,
-                    contentDescription = null,
-                    modifier = Modifier.size(ButtonDefaults.IconSize),
-                )
-                Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(Res.string.listen_together_invite))
-            }
-            ExpressiveOutlinedButton(onClick = onCopyCode) {
-                Text(stringResource(Res.string.listen_together_copy_code))
+            if (onLeave != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LeaveRoomButton(isHost, onLeave, Modifier.weight(1f))
+                    InviteRoomButton(onInvite, Modifier.weight(1f))
+                }
+            } else {
+                InviteRoomButton(onInvite)
+                ExpressiveOutlinedButton(onClick = onCopyCode) {
+                    Text(stringResource(Res.string.listen_together_copy_code))
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun InviteRoomButton(
+    onInvite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ExpressiveButton(onClick = onInvite, modifier = modifier) {
+        Icon(
+            imageVector = MetrolistIcons.Outlined.Share,
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.IconSize),
+        )
+        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(Res.string.listen_together_invite))
     }
 }
 

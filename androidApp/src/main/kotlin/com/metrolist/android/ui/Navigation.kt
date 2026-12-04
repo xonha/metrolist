@@ -123,6 +123,7 @@ fun MetrolistNavigationScaffold(
     bottomExitFocusRequester: FocusRequester = FocusRequester.Default,
     contentFocusRequester: FocusRequester = FocusRequester.Default,
     onScrollToTop: (Screen) -> Unit = {},
+    onOpenListenTogether: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val useDesktopUi = LocalUseDesktopUi.current
@@ -192,7 +193,9 @@ fun MetrolistNavigationScaffold(
         items = items,
         selectedKey = selectedScreen,
         onSelect = { screen ->
-            if (screen == Screen.Search && suppressSearchClick) {
+            if (screen == Screen.ListenTogether) {
+                onOpenListenTogether()
+            } else if (screen == Screen.Search && suppressSearchClick) {
                 suppressSearchClick = false
             } else {
                 hapticManager.perform(HapticEvent.PRESS)

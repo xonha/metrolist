@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.utils.CrashLogUploader
@@ -38,6 +40,7 @@ fun ListenTogetherScreen(
     onNavigateBack: () -> Unit,
     onNavigateToSettings: () -> Unit,
     initialRoomCode: String? = null,
+    devicesContent: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val manager = LocalListenTogetherManager.current
@@ -51,6 +54,7 @@ fun ListenTogetherScreen(
     val inviteTitle = stringResource(Res.string.listen_together_invite)
     SharedListenTogetherScreen(
         initialRoomCode = initialRoomCode,
+        devicesContent = devicesContent,
         manager = manager,
         onNavigateBack = onNavigateBack,
         onNavigateToSettings = onNavigateToSettings,
@@ -66,7 +70,7 @@ fun ListenTogetherScreen(
         onEventMessage = { message, isFailure ->
             Toast.makeText(context, message, if (isFailure) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
         },
-        bottomInset = LocalMiniPlayerBottomInset.current,
+        bottomInset = if (devicesContent == null) LocalMiniPlayerBottomInset.current else 0.dp,
         onDebugUpload =
             manager?.let { listenTogether ->
                 {
