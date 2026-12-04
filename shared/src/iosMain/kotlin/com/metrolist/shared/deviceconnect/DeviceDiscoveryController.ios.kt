@@ -55,6 +55,7 @@ actual class DeviceDiscoveryController actual constructor(
     private val onError: (message: String, throwable: Throwable?) -> Unit,
     private val onClosed: () -> Unit,
     private val onFailure: () -> Unit,
+    private val serviceType: String,
 ) {
     private var browser: nw_browser_t = null
     private var onFound: (DiscoveredDevice) -> Unit = {}
@@ -69,6 +70,7 @@ actual class DeviceDiscoveryController actual constructor(
         port: Int,
         deviceType: DeviceConnectDeviceType,
         accountTag: String,
+        extraTxt: Map<String, String>,
     ) {}
 
     actual suspend fun unregisterService() {}
@@ -81,7 +83,7 @@ actual class DeviceDiscoveryController actual constructor(
             if (browser != null) return@dispatch_async
             this.onFound = onFound
             this.onLost = onLost
-            val descriptor = nw_browse_descriptor_create_bonjour_service(DeviceConnectManager.SERVICE_TYPE, null)
+            val descriptor = nw_browse_descriptor_create_bonjour_service(serviceType, null)
             nw_browse_descriptor_set_include_txt_record(descriptor, true)
             val created = nw_browser_create(descriptor, null)
             if (created == null) {

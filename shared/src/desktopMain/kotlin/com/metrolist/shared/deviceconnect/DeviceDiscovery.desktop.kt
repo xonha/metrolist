@@ -37,7 +37,9 @@ actual class DeviceDiscoveryController actual constructor(
     onError: (message: String, throwable: Throwable?) -> Unit,
     onClosed: () -> Unit,
     onFailure: () -> Unit,
+    serviceType: String,
 ) {
+    private val discoveryServiceType = serviceType
     private val reportError = onError
     private val reportClosed = onClosed
     private val reportFailure = onFailure
@@ -67,9 +69,10 @@ actual class DeviceDiscoveryController actual constructor(
         port: Int,
         deviceType: DeviceConnectDeviceType,
         accountTag: String,
+        extraTxt: Map<String, String>,
     ) {
         localDeviceId = deviceId
-        val properties = deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType, accountTag)
+        val properties = deviceConnectDiscoveryTxtRecords(deviceId, deviceName, deviceType, accountTag) + extraTxt
         Logger.i(LOG_TAG, "mDNS register metrolist-$deviceId-$serviceInstanceId port=$port.")
         val register: (JmDNS) -> Unit = { jmDns ->
             jmDns.registerService(
@@ -291,6 +294,7 @@ actual class DeviceDiscoveryController actual constructor(
                             port = info.port,
                             deviceType = deviceConnectTypeFromTxtRecord(info::getPropertyString),
                             accountTag = info.getPropertyString(DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY).orEmpty(),
+                            roomCode = info.getPropertyString(LISTEN_TOGETHER_ROOM_CODE_TXT_KEY).orEmpty(),
                         )
                     Logger.d(LOG_TAG, "mDNS resolved ${event.name} -> $host:${info.port} (deviceId=$deviceId)")
                     val changed =
@@ -344,7 +348,7 @@ actual class DeviceDiscoveryController actual constructor(
         session?.close()
     }
 
-    private fun serviceType() = "${DeviceConnectManager.SERVICE_TYPE}local."
+    private fun serviceType() = "${discoveryServiceType}local."
 
     private fun instanceName(address: InetAddress) =
         "$serviceInstanceId-${NetworkInterface.getByInetAddress(address).index}-${if (address is Inet4Address) 4 else 6}"

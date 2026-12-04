@@ -5,6 +5,8 @@ import io.ktor.http.Url
 
 private val roomCodePattern = Regex("^[A-Za-z0-9]{8}$")
 
+fun isListenTogetherRoomCode(value: String): Boolean = roomCodePattern.matches(value)
+
 fun parseListenTogetherInvitation(value: String): String? {
     val uri = runCatching { Url(value) }.getOrNull() ?: return null
     val code =

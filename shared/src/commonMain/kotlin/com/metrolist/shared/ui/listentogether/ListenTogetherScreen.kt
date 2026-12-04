@@ -168,7 +168,9 @@ import com.metrolist.shared.generated.resources.listen_together_how_it_works
 import com.metrolist.shared.generated.resources.listen_together_how_it_works_body
 import com.metrolist.shared.generated.resources.listen_together_how_it_works_bullets
 import com.metrolist.shared.generated.resources.listen_together_invitation_leave_message
+import com.metrolist.shared.generated.resources.listen_together_invite
 import com.metrolist.shared.generated.resources.listen_together_join_tab
+import com.metrolist.shared.generated.resources.listen_together_join_with_code
 import com.metrolist.shared.generated.resources.listen_together_leave
 import com.metrolist.shared.generated.resources.listen_together_lobby_code
 import com.metrolist.shared.generated.resources.listen_together_log_host_changed
@@ -183,6 +185,8 @@ import com.metrolist.shared.generated.resources.listen_together_log_user_joined
 import com.metrolist.shared.generated.resources.listen_together_log_user_left
 import com.metrolist.shared.generated.resources.listen_together_log_waiting_for_buffers
 import com.metrolist.shared.generated.resources.listen_together_logs
+import com.metrolist.shared.generated.resources.listen_together_nearby
+import com.metrolist.shared.generated.resources.listen_together_nearby_room
 import com.metrolist.shared.generated.resources.listen_together_no_blocked_users
 import com.metrolist.shared.generated.resources.listen_together_no_logs
 import com.metrolist.shared.generated.resources.listen_together_not_configured
@@ -203,6 +207,7 @@ import com.metrolist.shared.generated.resources.listen_together_server_url
 import com.metrolist.shared.generated.resources.listen_together_servers
 import com.metrolist.shared.generated.resources.listen_together_settings_description
 import com.metrolist.shared.generated.resources.listen_together_share_logs
+import com.metrolist.shared.generated.resources.listen_together_start_jam
 import com.metrolist.shared.generated.resources.listen_together_submitting_join
 import com.metrolist.shared.generated.resources.listen_together_suggest_tracks_to_host
 import com.metrolist.shared.generated.resources.listen_together_suggestion_approved
@@ -248,6 +253,8 @@ import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.listentogether.ListenTogetherServer
 import com.metrolist.shared.listentogether.ListenTogetherSuggestion
 import com.metrolist.shared.listentogether.ListenTogetherText
+import com.metrolist.shared.listentogether.NearbyListenTogetherRoom
+import com.metrolist.shared.listentogether.defaultListenTogetherUsername
 import com.metrolist.shared.listentogether.listenTogetherControls
 import com.metrolist.shared.listentogether.network.RejectionReasons
 import com.metrolist.shared.listentogether.network.RoomState
@@ -295,6 +302,7 @@ fun ListenTogetherScreen(
     bottomInset: Dp = 0.dp,
     onDebugUpload: (() -> Unit)? = null,
     initialRoomCode: String? = null,
+    onShareText: ((String) -> Unit)? = null,
 ) {
     if (!Settings.shared.listenTogetherEnabled) {
         LaunchedEffect(Unit) { onNavigateBack?.invoke() }
@@ -319,9 +327,7 @@ fun ListenTogetherScreen(
     val pendingQueueImport by manager.pendingQueueImport.collectAsState()
     var roomCode by remember(manager, initialRoomCode) { mutableStateOf(initialRoomCode.orEmpty()) }
     var invitationHandled by remember(manager, initialRoomCode) { mutableStateOf(false) }
-    var usernameError by remember { mutableStateOf<String?>(null) }
     var roomCodeError by remember { mutableStateOf<String?>(null) }
-    val usernameRequired = stringResource(Res.string.listen_together_username_required)
     val invalidRoomCode = stringResource(Res.string.invalid_room_code)
 
     ListenTogetherEvents(manager, onEventMessage)
@@ -337,43 +343,34 @@ fun ListenTogetherScreen(
             onNavigateBack = onNavigateBack,
             onNavigateToSettings = onNavigateToSettings,
             onCopyText = onCopyText,
+            onShareText = onShareText,
             bottomInset = bottomInset,
         )
     } else {
         ListenTogetherCreateJoinScreen(
-            username = username,
+            username = username.ifBlank { defaultListenTogetherUsername() },
+            nearbyRooms = rememberNearbyListenTogetherRooms(manager.nearby),
             roomCode = roomCode,
             initialJoinMode = !initialRoomCode.isNullOrBlank(),
             connectionState = connectionState,
             joinRequestPending = joinRequestPending,
             joinRequestSubmitted = joinRequestSubmitted,
             onCancelJoin = manager::cancelJoinRequest,
-            usernameError = usernameError,
             roomCodeError = roomCodeError,
-            onUsernameChange = {
-                usernameError = null
-                manager.setUsername(it)
-            },
+            onUsernameChange = manager::setUsername,
             onRoomCodeChange = {
                 roomCodeError = null
                 roomCode = it.filter { char -> char.isLetterOrDigit() }.take(ROOM_CODE_LENGTH).uppercase()
             },
-            onCreateRoom = {
-                if (username.isBlank()) {
-                    usernameError = usernameRequired
-                } else {
-                    manager.createRoom()
-                }
-            },
+            onCreateRoom = { manager.createRoom() },
             onJoinRoom = {
-                if (username.isBlank()) {
-                    usernameError = usernameRequired
-                } else if (roomCode.length == ROOM_CODE_LENGTH) {
+                if (roomCode.length == ROOM_CODE_LENGTH) {
                     manager.joinRoom(roomCode)
                 } else {
                     roomCodeError = invalidRoomCode
                 }
             },
+            onJoinNearby = { manager.joinRoom(it) },
             onNavigateBack = onNavigateBack,
             onNavigateToSettings = onNavigateToSettings,
             bottomInset = bottomInset,
@@ -879,18 +876,19 @@ fun ListenTogetherLogsScreen(
 @Composable
 private fun ListenTogetherCreateJoinScreen(
     username: String,
+    nearbyRooms: List<NearbyListenTogetherRoom>,
     roomCode: String,
     initialJoinMode: Boolean,
     connectionState: ListenTogetherConnectionState,
     joinRequestPending: Boolean,
     joinRequestSubmitted: Boolean,
     onCancelJoin: () -> Unit,
-    usernameError: String?,
     roomCodeError: String?,
     onUsernameChange: (String) -> Unit,
     onRoomCodeChange: (String) -> Unit,
     onCreateRoom: () -> Unit,
     onJoinRoom: () -> Unit,
+    onJoinNearby: (String) -> Unit,
     onNavigateBack: (() -> Unit)?,
     onNavigateToSettings: () -> Unit,
     bottomInset: Dp,
@@ -945,27 +943,42 @@ private fun ListenTogetherCreateJoinScreen(
                 item {
                     HeroHeader(compact = compact, onIconDoubleTap = onDebugUpload)
                 }
-                item {
-                    HostJoinTabs(
-                        joinSelected = joinMode,
-                        onSelectHost = { joinMode = false },
-                        onSelectJoin = { joinMode = true },
-                    )
-                }
             }
             val formItems: LazyListScope.() -> Unit = {
+                item {
+                    UsernameRow(
+                        username = username,
+                        onEdit = { showUsernameDialog = true },
+                    )
+                }
+                item {
+                    ExpressiveButton(
+                        onClick = onCreateRoom,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(Res.string.listen_together_start_jam))
+                    }
+                }
+                if (nearbyRooms.isNotEmpty()) {
+                    item {
+                        SectionTitle(stringResource(Res.string.listen_together_nearby))
+                    }
+                    nearbyRooms.forEach { room ->
+                        item(key = room.roomCode) {
+                            NearbyRoomRow(
+                                room = room,
+                                enabled = enabled,
+                                onJoin = { onJoinNearby(room.roomCode) },
+                            )
+                        }
+                    }
+                }
                 if (joinMode) {
                     item {
                         TabHeading(
                             title = stringResource(Res.string.listen_together_enter_code_title),
                             hint = stringResource(Res.string.listen_together_enter_code_hint),
-                        )
-                    }
-                    item {
-                        UsernameRow(
-                            username = username,
-                            error = usernameError,
-                            onEdit = { showUsernameDialog = true },
                         )
                     }
                     item {
@@ -987,25 +1000,12 @@ private fun ListenTogetherCreateJoinScreen(
                     }
                 } else {
                     item {
-                        TabHeading(
-                            title = stringResource(Res.string.listen_together_host_card_title),
-                            hint = stringResource(Res.string.listen_together_host_card_desc),
-                        )
-                    }
-                    item {
-                        UsernameRow(
-                            username = username,
-                            error = usernameError,
-                            onEdit = { showUsernameDialog = true },
-                        )
-                    }
-                    item {
-                        ExpressiveButton(
-                            onClick = onCreateRoom,
+                        ExpressiveOutlinedButton(
+                            onClick = { joinMode = true },
                             enabled = enabled,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(stringResource(Res.string.listen_together_create_room_title))
+                            Text(stringResource(Res.string.listen_together_join_with_code))
                         }
                     }
                 }
@@ -1179,7 +1179,6 @@ private fun ErrorText(message: String) {
 @Composable
 private fun UsernameRow(
     username: String,
-    error: String?,
     onEdit: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1245,7 +1244,43 @@ private fun UsernameRow(
                 }
             }
         }
-        error?.let { ErrorText(it) }
+    }
+}
+
+@Composable
+private fun NearbyRoomRow(
+    room: NearbyListenTogetherRoom,
+    enabled: Boolean,
+    onJoin: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AvatarLetter(room.hostName)
+            Text(
+                text = stringResource(Res.string.listen_together_nearby_room, room.hostName),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = onJoin,
+                enabled = enabled,
+                modifier = Modifier.tvFocusHighlight(CircleShape),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(Res.string.listen_together_join_tab))
+            }
+        }
     }
 }
 
@@ -1281,75 +1316,6 @@ private fun JoinStatusText(
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-    }
-}
-
-@Composable
-private fun HostJoinTabs(
-    joinSelected: Boolean,
-    onSelectHost: () -> Unit,
-    onSelectJoin: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(32.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ExpressiveTab(
-            text = stringResource(Res.string.listen_together_host_action),
-            selected = !joinSelected,
-            onClick = onSelectHost,
-            modifier = Modifier.weight(1f),
-        )
-        ExpressiveTab(
-            text = stringResource(Res.string.listen_together_join_tab),
-            selected = joinSelected,
-            onClick = onSelectJoin,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun ExpressiveTab(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ToggleButton(
-        checked = selected,
-        onCheckedChange = { onClick() },
-        shapes =
-            ToggleButtonShapes(
-                shape = ToggleButtonDefaults.shape,
-                pressedShape = ToggleButtonDefaults.shapesFor(ButtonDefaults.ExtraSmallContainerHeight).pressedShape,
-                checkedShape = ToggleButtonDefaults.shape,
-            ),
-        colors =
-            ToggleButtonDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        modifier =
-            modifier
-                .heightIn(
-                    min = ButtonDefaults.MediumContainerHeight,
-                ).tvFocusHighlight(CircleShape)
-                .clip(ToggleButtonDefaults.shape),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-            maxLines = 1,
-        )
     }
 }
 
@@ -1498,6 +1464,7 @@ private fun ListenTogetherRoomScreen(
     onNavigateBack: (() -> Unit)?,
     onNavigateToSettings: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
+    onShareText: ((String) -> Unit)?,
     bottomInset: Dp,
 ) {
     val isHost = listenTogetherControls(Settings.shared.listenTogetherEnabled, role, inRoom = true).canModerate
@@ -1590,6 +1557,10 @@ private fun ListenTogetherRoomScreen(
                 item {
                     RoomCodeCard(
                         roomCode = roomState.roomCode,
+                        onInvite = {
+                            val link = manager.roomLink(useParty = false) ?: ShareUrls.party(roomState.roomCode, false)
+                            onShareText?.invoke(link) ?: onCopyText(copyLinkLabel, link)
+                        },
                         onCopyCode = { onCopyText(copyCodeLabel, roomState.roomCode) },
                     )
                 }
@@ -1909,6 +1880,7 @@ private fun SettingsNavigationCard(onClick: () -> Unit) {
 @Composable
 private fun RoomCodeCard(
     roomCode: String,
+    onInvite: () -> Unit,
     onCopyCode: () -> Unit,
 ) {
     Surface(
@@ -1937,6 +1909,15 @@ private fun RoomCodeCard(
                 maxLines = 1,
                 softWrap = false,
             )
+            ExpressiveButton(onClick = onInvite) {
+                Icon(
+                    imageVector = MetrolistIcons.Outlined.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+                Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(Res.string.listen_together_invite))
+            }
             ExpressiveOutlinedButton(onClick = onCopyCode) {
                 Text(stringResource(Res.string.listen_together_copy_code))
             }

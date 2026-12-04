@@ -26,12 +26,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
+import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
+import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ConnectedDevicesContent
+import com.metrolist.shared.ui.listentogether.rememberListenTogetherDeviceSection
 import com.metrolist.shared.ui.settings.DeviceConnectSettingsHost
 import kotlinx.coroutines.launch
 import com.metrolist.shared.ui.components.rememberModalSheetState as rememberBottomSheetState
@@ -41,8 +45,11 @@ import com.metrolist.shared.ui.components.rememberModalSheetState as rememberBot
 fun PlayerDeviceConnectSheet(
     onDismissRequest: () -> Unit,
     onNavigateToIntegrations: () -> Unit,
+    onNavigateToListenTogether: () -> Unit,
+    fallbackPlayerConnection: PlayerConnection? = null,
 ) {
-    val playerConnection = LocalPlayerConnection.current
+    // The navigation bar opens this sheet outside the player connection provider.
+    val playerConnection = LocalPlayerConnection.current ?: fallbackPlayerConnection
     val castState = playerConnection?.castState?.collectAsState()?.value ?: CastState()
     val castDevices =
         playerConnection
@@ -66,6 +73,14 @@ fun PlayerDeviceConnectSheet(
             permissionGranted = granted
             if (granted) scope.launch { manager.enable(context.applicationContext) }
         }
+
+    val listenTogether =
+        rememberListenTogetherDeviceSection(
+            manager = LocalListenTogetherManager.current ?: AndroidListenTogetherManager.currentManager,
+            nearby = AndroidListenTogetherManager.nearby(context),
+            ensureManager = { playerConnection?.let { AndroidListenTogetherManager.initialize(context, it) } },
+            onOpen = onNavigateToListenTogether,
+        )
 
     LaunchedEffect(Unit) {
         manager.refreshPairingState()
@@ -101,6 +116,7 @@ fun PlayerDeviceConnectSheet(
             onClose = onDismissRequest,
             permissionRequired = !permissionGranted && requiredPermission != null,
             onOpenIntegrations = onNavigateToIntegrations,
+            listenTogether = listenTogether,
         )
     }
 }

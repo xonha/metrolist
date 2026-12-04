@@ -14,6 +14,7 @@ internal const val DEVICE_CONNECT_DEVICE_ID_TXT_KEY = "deviceId"
 internal const val DEVICE_CONNECT_DEVICE_NAME_TXT_KEY = "deviceName"
 internal const val DEVICE_CONNECT_DEVICE_TYPE_TXT_KEY = "deviceType"
 internal const val DEVICE_CONNECT_ACCOUNT_TAG_TXT_KEY = "accountTag"
+internal const val LISTEN_TOGETHER_ROOM_CODE_TXT_KEY = "roomCode"
 private const val DEVICE_CONNECT_DISCOVERY_NAME_MAX_CHARS = 48
 
 internal fun deviceConnectDiscoveryTxtRecords(
@@ -50,6 +51,7 @@ expect class DeviceDiscoveryController(
     onError: (message: String, throwable: Throwable?) -> Unit,
     onClosed: () -> Unit = {},
     onFailure: () -> Unit = {},
+    serviceType: String = DeviceConnectManager.SERVICE_TYPE,
 ) {
     fun registerService(
         deviceId: String,
@@ -57,6 +59,7 @@ expect class DeviceDiscoveryController(
         port: Int,
         deviceType: DeviceConnectDeviceType = DeviceConnectDeviceType.UNKNOWN,
         accountTag: String = "",
+        extraTxt: Map<String, String> = emptyMap(),
     )
 
     suspend fun unregisterService()
@@ -79,4 +82,5 @@ data class DiscoveredDevice(
     val port: Int,
     val deviceType: DeviceConnectDeviceType = DeviceConnectDeviceType.UNKNOWN,
     val accountTag: String = "",
+    val roomCode: String = "",
 )

@@ -2,6 +2,7 @@ package com.metrolist.shared.listentogether
 
 import androidx.compose.runtime.snapshotFlow
 import com.metrolist.shared.BuildConfig
+import com.metrolist.shared.deviceconnect.getDefaultDeviceName
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.listen_together_location_custom
 import com.metrolist.shared.generated.resources.listen_together_location_poland
@@ -123,6 +124,7 @@ class ListenTogetherManager(
     },
     private val roomRequestTimeoutMs: Long = ROOM_REQUEST_TIMEOUT_MS,
     private val codecDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    val nearby: ListenTogetherNearby? = null,
 ) {
     private companion object {
         const val DEFAULT_SERVER_URL = "wss://metroserverx.meowery.eu/ws"
@@ -507,12 +509,12 @@ class ListenTogetherManager(
     }
 
     fun createRoom(overrideUsername: String? = null): Boolean {
-        val username = overrideUsername?.trim() ?: _username.value
+        val username = (overrideUsername?.trim() ?: _username.value).ifBlank { defaultListenTogetherUsername() }
         val requestGeneration =
             synchronized(participationLock) {
                 if (!Settings.shared.listenTogetherEnabled) return false
                 if (!playbackParticipationAllowed || hasActiveOrPendingRoom || username.isBlank() || closed) return false
-                if (overrideUsername != null) setUsername(username)
+                if (overrideUsername != null) setUsername(username) else _username.value = username
                 pendingAction = PendingAction.Create
                 awaitingRoomResponse = false
                 requestedRoomCode = null
@@ -527,14 +529,14 @@ class ListenTogetherManager(
         roomCode: String,
         overrideUsername: String? = null,
     ): Boolean {
-        val username = overrideUsername?.trim() ?: _username.value
+        val username = (overrideUsername?.trim() ?: _username.value).ifBlank { defaultListenTogetherUsername() }
         val requestGeneration =
             synchronized(participationLock) {
                 if (!Settings.shared.listenTogetherEnabled) return false
                 if (!playbackParticipationAllowed || hasActiveOrPendingRoom || username.isBlank() || closed) return false
                 val code = sanitizeRoomCode(roomCode)
                 if (code.isBlank()) return false
-                if (overrideUsername != null) setUsername(username)
+                if (overrideUsername != null) setUsername(username) else _username.value = username
                 pendingAction = PendingAction.Join(code)
                 _joinRequestPending.value = true
                 awaitingRoomResponse = false
@@ -2665,6 +2667,10 @@ class ListenTogetherManager(
                 }
     }
 
+    init {
+        nearby?.advertise(this)
+    }
+
     private fun sanitizeRoomCode(value: String): String = value.filter { it.isLetterOrDigit() }.take(8).uppercase()
 
     private fun parseSet(raw: String): Set<String> =
@@ -2676,6 +2682,14 @@ class ListenTogetherManager(
 
     private fun persistSet(values: Set<String>): String = values.sorted().joinToString(LIST_SEPARATOR)
 }
+
+/** The name shown to a room when the user has not chosen one: the account name, else this device's name. */
+fun defaultListenTogetherUsername(): String =
+    Settings.shared.accountName
+        .trim()
+        .ifBlank { Settings.shared.accountChannelHandle.trim() }
+        .ifBlank { Settings.shared.deviceConnectDeviceName.trim() }
+        .ifBlank { getDefaultDeviceName() }
 
 internal fun ListenTogetherMessageCodec.decodeServerCapabilities(data: ByteArray): ServerCapabilities? {
     val (type, payloadBytes) = decode(data)

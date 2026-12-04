@@ -390,6 +390,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -742,6 +743,8 @@ fun MetrolistApp(
                 listenTogetherManager = AndroidListenTogetherManager.initialize(context, playerConnection)
             }
         }
+        val notInListenTogetherRoom = remember { MutableStateFlow(false) }
+        val inListenTogetherRoom by (listenTogetherManager?.isInRoom ?: notInListenTogetherRoom).collectAsState()
         val playerPlatform =
             remember(context, playerConnection, listenTogetherManager) {
                 AndroidPlayerPlatform(context.findActivity(), playerConnection, listenTogetherManager)
@@ -753,6 +756,10 @@ fun MetrolistApp(
                 onNavigateToIntegrations = {
                     showDeviceConnectSheet = false
                     navigator.navigate(Screen.Integrations)
+                },
+                onNavigateToListenTogether = {
+                    showDeviceConnectSheet = false
+                    navigator.navigate(Screen.ListenTogether)
                 },
             )
         }
@@ -1467,7 +1474,7 @@ fun MetrolistApp(
                                 floatingNavigation = useFloatingNavBar,
                                 floatingLeadingContent = {
                                     DeviceConnectFloatingButton(
-                                        connected = deviceConnectInSession,
+                                        connected = deviceConnectInSession || inListenTogetherRoom,
                                         followedDeviceName = followedDevice,
                                         onClick = { showDeviceConnectSheet = true },
                                     )
@@ -1635,7 +1642,11 @@ fun MetrolistApp(
                                                             )
                                                         }
                                                     }
-                                                    if (Settings.shared.listenTogetherEnabled && Screen.ListenTogether !in railScreens) {
+                                                    // Floating bars reach Listen Together through the device button.
+                                                    if (
+                                                        Settings.shared.listenTogetherEnabled && !useFloatingNavBar &&
+                                                        Screen.ListenTogether !in railScreens
+                                                    ) {
                                                         TopBarIconButton(
                                                             floating = useFloatingTopBar,
                                                             onClick = { navigator.navigate(Screen.ListenTogether) },
