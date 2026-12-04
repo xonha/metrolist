@@ -1943,6 +1943,8 @@
     <string name="device_connect_device_type_and_model">%1$s · %2$s</string>
     <string name="device_connect_picker_title">Connect to a device</string>
     <string name="device_connect_available">Available</string>
+    <!-- Translators: Shown in the player while this device controls playback on another device. %1$s is that device's name. -->
+    <string name="device_connect_playing_on">Playing on %1$s</string>
 
     <!-- Crash report -->
     <!-- Translators: Message explaining upload disclosure in the crash reporting. -->

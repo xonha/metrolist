@@ -132,6 +132,8 @@ class DeviceConnectRemote(
             playback.setExternalReportingEnabled(enabled = !isFollowing, session = canonical?.playback?.scrobbleSession)
             _state.value = _state.value.copy(playbackAvailable = true)
             canonical?.let { applyCanonical(it) }
+            // Peers may have connected before the player service started.
+            probePlayback(peers)
         }
     }
 
@@ -223,11 +225,14 @@ class DeviceConnectRemote(
     }
 
     fun discoverPlayback() {
-        enqueue {
-            if (isActive || peers.isEmpty() || transferBlocked()) return@enqueue
-            if (port?.snapshot()?.playing != false) return@enqueue
-            peers.toList().forEach { send(it, DcSyncMessage(DcSyncMessageType.ATTACH, auto = true)) }
-        }
+        enqueue { probePlayback(peers) }
+    }
+
+    /** An idle device follows whichever [targets] is playing; playing targets answer, idle ones ignore the probe. */
+    private suspend fun probePlayback(targets: Set<String>) {
+        if (isActive || targets.isEmpty() || transferBlocked()) return
+        if (port?.snapshot()?.playing != false) return
+        targets.toList().forEach { send(it, DcSyncMessage(DcSyncMessageType.ATTACH, auto = true)) }
     }
 
     fun localStateChanged(trackChanged: Boolean = false) {
@@ -262,6 +267,8 @@ class DeviceConnectRemote(
             peers += peerId
             if (supportsPlaybackClock) clockPeers += peerId else clockPeers -= peerId
             if (supportsPlaybackPitch) pitchPeers += peerId else pitchPeers -= peerId
+            // Follow a device that is already playing as soon as it connects instead of at the next heartbeat.
+            probePlayback(setOf(peerId))
         }
     }
 
