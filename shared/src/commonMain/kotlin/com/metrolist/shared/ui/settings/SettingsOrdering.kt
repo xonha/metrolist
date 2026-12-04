@@ -69,9 +69,8 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                     listOf(
                         "defaultOpenTab",
                         "showHomeTab",
-                        "showSearchTab",
                         "showLibraryTab",
-                        "slimNavigation",
+                        "showSearchTab",
                         "forceBottomNavBar",
                         "voiceSearch",
                     )
