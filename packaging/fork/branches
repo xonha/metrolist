@@ -1,6 +1,10 @@
 # Feature branches merged into main, in order, on top of base.
 # Remove a line to drop a feature from the next sync.
+feat/player-button-customization
 feat/device-connect-account-link
 feat/device-connect-auto-follow
 feat/floating-bars-only
 feat/listen-together-jam
+fix/modal-sheet-retarget
+feat/device-connect-sheet
+feat/device-connect-remote-volume
