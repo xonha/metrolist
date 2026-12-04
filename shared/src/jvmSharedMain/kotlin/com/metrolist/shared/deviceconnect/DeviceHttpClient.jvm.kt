@@ -14,9 +14,12 @@ import io.ktor.client.plugins.websocket.WebSockets
 
 actual fun createDeviceConnectHttpClient(): HttpClient =
     HttpClient(CIO) {
+        // A LAN advertisement must not redirect the socket to a public server.
+        followRedirects = false
         install(HttpFailureLog)
         install(WebSockets) {
-            maxFrameSize = DEVICE_CONNECT_MAX_FRAME_BYTES
+            // Account encryption wraps bounded protocol frames in a base64 envelope.
+            maxFrameSize = 2 * DEVICE_CONNECT_MAX_FRAME_BYTES
         }
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000

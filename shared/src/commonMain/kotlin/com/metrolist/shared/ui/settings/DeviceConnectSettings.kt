@@ -34,6 +34,9 @@ data class DeviceConnectSettingsHost(
     val permissionRequired: Boolean = false,
     val onEnabledChange: (Boolean) -> Unit,
     val onRequestPermission: () -> Unit = {},
+    val onAccountLinkEnabledChange: (Boolean) -> Unit,
+    val onResetAccountLink: () -> Unit,
+    val onRetry: () -> Unit,
     val onUpdateName: (String) -> Unit,
     val onRescan: () -> Unit,
     val onConnectDirect: (String) -> Unit,
@@ -48,8 +51,11 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
     // State changes must rebuild the registry that owns these rows.
     val state by host.state.collectAsState()
     val playbackState by host.playbackState.collectAsState()
-    val enabled = Settings.shared.deviceConnectEnabled
+    val manualEnabled = Settings.shared.deviceConnectEnabled
+    val accountLinkEnabled = Settings.shared.deviceConnectAccountLinkEnabled
+    val enabled = manualEnabled || accountLinkEnabled
     val pairedIds = state.pairedDevices.mapTo(mutableSetOf()) { it.deviceId }
+    val accountLinkedIds = state.accountLinkedDevices.mapTo(mutableSetOf()) { it.deviceId }
     val visiblePeerIds = state.peers.mapTo(mutableSetOf()) { it.id }
     val offlinePairedDevices = state.pairedDevices.filterNot { it.deviceId in visiblePeerIds }
 
@@ -60,11 +66,49 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
         icon = MetrolistIcons.Outlined.AccountTree,
         tone = SettingsTone.BLUE,
     ) {
+        group("deviceConnectAccountLink", stringResource(Res.string.device_connect_account_link_title)) {
+            mainSwitch(
+                id = "deviceConnectAccountLinkEnabled",
+                title = stringResource(Res.string.device_connect_account_link_enable),
+                checked = accountLinkEnabled,
+                description = stringResource(Res.string.device_connect_account_link_summary),
+                onCheckedChange = host.onAccountLinkEnabledChange,
+            )
+            action(
+                id = "deviceConnectAccountLinkPrivacy",
+                title = stringResource(Res.string.device_connect_account_link_privacy_title),
+                description = stringResource(Res.string.device_connect_account_link_privacy),
+                enabled = false,
+            ) {}
+            if (state.accountLinkFailed) {
+                action(
+                    id = "deviceConnectAccountLinkError",
+                    title = stringResource(Res.string.device_connect_account_link_failed),
+                    enabled = false,
+                ) {}
+            }
+            action(
+                id = "deviceConnectAccountLinkReset",
+                title = stringResource(Res.string.device_connect_account_link_reset),
+                description = if (state.accountLinkResetting) stringResource(Res.string.device_connect_account_link_resetting) else null,
+                enabled = !state.accountLinkResetting && !host.permissionRequired,
+                confirmationMessage = stringResource(Res.string.device_connect_account_link_reset_confirm),
+                onClick = host.onResetAccountLink,
+            )
+            state.accountLinkedDevices.forEach { device ->
+                action(
+                    id = "deviceConnectAccountLinked:${device.deviceId}",
+                    title = device.deviceName.ifBlank { device.deviceId },
+                    description = stringResource(Res.string.device_connect_account_link_device),
+                    enabled = false,
+                ) {}
+            }
+        }
         group("deviceConnectMaster", "") {
             mainSwitch(
                 id = "deviceConnectEnabled",
                 title = stringResource(Res.string.device_connect_enable),
-                checked = enabled,
+                checked = manualEnabled,
                 description = stringResource(Res.string.device_connect_summary),
                 onCheckedChange = host.onEnabledChange,
             )
@@ -98,7 +142,7 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                     id = "deviceConnectRetry",
                     title = stringResource(Res.string.retry),
                     description = stringResource(Res.string.device_connect_server_failed),
-                ) { host.onEnabledChange(true) }
+                ) { host.onRetry() }
             }
             action(
                 id = "deviceConnectRescan",
@@ -140,14 +184,21 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                             deviceConnectDeviceMetadata(peer.deviceType, peer.model),
                             status,
                         ),
-                    valueLabel = stringResource(if (paired) Res.string.device_connect_forget else Res.string.device_connect_pair),
+                    valueLabel =
+                        if (peer.id in accountLinkedIds && !paired) {
+                            stringResource(Res.string.device_connect_account_link_device)
+                        } else {
+                            stringResource(if (paired) Res.string.device_connect_forget else Res.string.device_connect_pair)
+                        },
                     enabled =
                         paired || (
-                            pairingRequest == null && peer.state != DeviceConnectManager.PeerState.CONNECTING &&
-                                peer.state != DeviceConnectManager.PeerState.HANDSHAKING &&
-                                peer.state != DeviceConnectManager.PeerState.CONNECTED &&
-                                peer.state != DeviceConnectManager.PeerState.DISCONNECTED &&
-                                peer.state != DeviceConnectManager.PeerState.ACCOUNT_MISMATCH
+                            manualEnabled && (
+                                pairingRequest == null && peer.state != DeviceConnectManager.PeerState.CONNECTING &&
+                                    peer.state != DeviceConnectManager.PeerState.HANDSHAKING &&
+                                    peer.state != DeviceConnectManager.PeerState.CONNECTED &&
+                                    peer.state != DeviceConnectManager.PeerState.DISCONNECTED &&
+                                    peer.state != DeviceConnectManager.PeerState.ACCOUNT_MISMATCH
+                            )
                         ),
                     confirmationMessage = if (paired) stringResource(Res.string.device_connect_forget_message) else null,
                 ) {
@@ -176,9 +227,14 @@ internal fun SettingsUiRegistryBuilder.deviceConnectPage(host: DeviceConnectSett
                 ) { host.onForget(device.deviceId) }
             }
         }
-        group("deviceConnectAdvanced", stringResource(Res.string.advanced), enabled = enabled) {
-            custom("deviceConnectDirect", stringResource(Res.string.device_connect_direct_title), enabled = state.serverRunning) {
-                if (enabled) {
+        group("deviceConnectAdvanced", stringResource(Res.string.advanced), enabled = manualEnabled) {
+            custom(
+                "deviceConnectDirect",
+                stringResource(Res.string.device_connect_direct_title),
+                enabled =
+                    manualEnabled && state.serverRunning,
+            ) {
+                if (manualEnabled) {
                     Column(Modifier.padding(16.dp)) {
                         if (state.serverRunning) {
                             DeviceConnectDirectConnection(state, host.onConnectDirect)

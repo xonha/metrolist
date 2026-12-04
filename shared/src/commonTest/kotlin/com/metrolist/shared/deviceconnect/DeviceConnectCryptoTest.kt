@@ -7,6 +7,15 @@ package com.metrolist.shared.deviceconnect
 
 import com.metrolist.shared.settings.Settings
 import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -26,6 +35,265 @@ class DeviceConnectCryptoTest {
     @AfterTest
     fun tearDown() {
         Settings.replaceSharedForTest(null)
+    }
+
+    @Test
+    fun accountTransportHidesHelloAndPreservesImmediateFramesAndInnerBudget() =
+        runBlocking {
+            if (!deviceConnectCryptoAvailable) return@runBlocking
+            withTimeout(5_000) {
+                val (left, right) = accountTestTransports()
+                val (sender, receiver) = authenticateAccountTestPair(left, right)
+                try {
+                    val hello = "{\"deviceId\":\"stable-private-device-id\"}"
+                    // No receiver subscription yet: the first inner hello must not be dropped.
+                    sender.send(hello)
+                    assertEquals(hello, receiver.incoming.first())
+                    repeat(2) { left.sent.receive() }
+                    val wire = left.sent.receive()
+                    assertFalse(wire.contains("stable-private-device-id"))
+                    assertFalse(wire.contains(hello))
+                    receiver.send("reply")
+                    assertEquals("reply", sender.incoming.first())
+                    val maximum = "x".repeat(DEVICE_CONNECT_MAX_FRAME_BYTES.toInt())
+                    sender.send(maximum)
+                    assertEquals(maximum, receiver.incoming.first())
+                    val maximumWire = left.sent.receive()
+                    assertTrue(maximumWire.length > DEVICE_CONNECT_MAX_FRAME_BYTES)
+                    assertTrue(maximumWire.length <= DEVICE_CONNECT_ACCOUNT_MAX_FRAME_BYTES)
+                    // UTF-8 bytes, not Kotlin string length, determine the inner limit.
+                    assertFailsWith<IllegalArgumentException> { sender.send("é".repeat(maximum.length)) }
+                    left.closed.await()
+                } finally {
+                    sender.close()
+                    receiver.close()
+                }
+            }
+        }
+
+    @Test
+    fun accountTransportRejectsReplayMetadataChangesReflectionAndMalformedFrames() =
+        runBlocking {
+            if (!deviceConnectCryptoAvailable) return@runBlocking
+            withTimeout(10_000) {
+                repeat(10) { attack ->
+                    val (left, right) = accountTestTransports()
+                    val (sender, receiver) = authenticateAccountTestPair(left, right)
+                    try {
+                        sender.send("first")
+                        assertEquals("first", receiver.incoming.first())
+                        repeat(2) { left.sent.receive() }
+                        val wire = left.sent.receive()
+                        val malicious =
+                            when (attack) {
+                                0 -> {
+                                    wire
+                                }
+
+                                // replay
+                                1 -> {
+                                    wire.replace(":frame:1:", ":frame:2:")
+                                }
+
+                                // changed AAD
+                                2 -> {
+                                    wire.replace(":frame:1:", ":frame:3:")
+                                }
+
+                                // skipped sequence
+                                3 -> {
+                                    wire.replace("DCA1:", "DCA2:")
+                                }
+
+                                // version downgrade/upgrade
+                                4 -> {
+                                    wire.substringBeforeLast(':') + ":!!!!"
+                                }
+
+                                // malformed base64
+                                5 -> {
+                                    "x".repeat(DEVICE_CONNECT_ACCOUNT_MAX_FRAME_BYTES.toInt() + 1)
+                                }
+
+                                6 -> {
+                                    wire
+                                }
+
+                                // reflect initiator ciphertext back to initiator
+                                7 -> {
+                                    val changed = wire.substringAfterLast(':').fromBase64()
+                                    changed[changed.lastIndex] = (changed.last().toInt() xor 1).toByte()
+                                    "DCA1:frame:2:${changed.toBase64()}"
+                                }
+
+                                else -> {
+                                    "DCA1:frame:2:${ByteArray(DEVICE_CONNECT_MAX_FRAME_BYTES.toInt() + 29).toBase64()}"
+                                }
+                            }
+                        val victim = if (attack == 6) left else right
+                        victim.inbox.send(malicious)
+                        victim.closed.await()
+                        assertFailsWith<Exception> {
+                            (if (attack == 6) sender else receiver).incoming.first()
+                        }
+                    } finally {
+                        sender.close()
+                        receiver.close()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun accountPreflightRejectsWrongKeysRolesReflectedNoncesAndOversizedFields() =
+        runBlocking {
+            if (!deviceConnectCryptoAvailable) return@runBlocking
+            withTimeout(10_000) {
+                repeat(7) { attack ->
+                    val (left, right) = accountTestTransports()
+                    if (attack == 1) left.transform = { it.replace(":initiator:", ":responder:") }
+                    if (attack == 2) {
+                        // Echo the public challenge, without learning either account key.
+                        val initiator =
+                            async {
+                                runCatching { authenticateDeviceConnectAccountChannel(left, ByteArray(32) { 1 }, false) }
+                            }
+                        val hello = right.inbox.receive()
+                        left.inbox.send(hello.replace(":initiator:", ":responder:"))
+                        assertTrue(initiator.await().isFailure)
+                        left.closed.await()
+                    } else {
+                        if (attack == 3) left.transform = { "x".repeat(4097) }
+                        if (attack == 4) left.transform = { it.substringBeforeLast(':') + ":AA==" }
+                        if (attack == 5) left.transform = { it.replace("DCA1:", "DCA0:") }
+                        if (attack == 6) {
+                            left.transform = {
+                                if (it.contains(":hello:")) {
+                                    it.substringBeforeLast(':') + ":" + ByteArray(32) { 9 }.toBase64()
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                        val initiator =
+                            async {
+                                runCatching { authenticateDeviceConnectAccountChannel(left, ByteArray(32) { 1 }, false) }
+                            }
+                        val responder =
+                            async {
+                                runCatching {
+                                    authenticateDeviceConnectAccountChannel(
+                                        right,
+                                        ByteArray(32) {
+                                            if (attack ==
+                                                0
+                                            ) {
+                                                2
+                                            } else {
+                                                1
+                                            }
+                                        },
+                                        true,
+                                    )
+                                }
+                            }
+                        assertTrue(initiator.await().isFailure)
+                        assertTrue(responder.await().isFailure)
+                        left.closed.await()
+                        right.closed.await()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun accountPreflightRejectsProofReplayedFromPreviousSession() =
+        runBlocking {
+            if (!deviceConnectCryptoAvailable) return@runBlocking
+            withTimeout(5_000) {
+                val (oldLeft, oldRight) = accountTestTransports()
+                val (oldSender, oldReceiver) = authenticateAccountTestPair(oldLeft, oldRight)
+                oldLeft.sent.receive()
+                val oldProof = oldLeft.sent.receive()
+                oldSender.close()
+                oldReceiver.close()
+                val (left, right) = accountTestTransports()
+                left.transform = { if (it.contains(":proof:")) oldProof else it }
+                val key = ByteArray(32) { 1 }
+                val initiator = async { runCatching { authenticateDeviceConnectAccountChannel(left, key, false) } }
+                val responder = async { runCatching { authenticateDeviceConnectAccountChannel(right, key, true) } }
+                assertTrue(initiator.await().isFailure)
+                assertTrue(responder.await().isFailure)
+                left.closed.await()
+                right.closed.await()
+            }
+        }
+
+    @Test
+    fun accountPreflightCancellationClosesUnderlyingTransport() =
+        runBlocking {
+            if (!deviceConnectCryptoAvailable) return@runBlocking
+            withTimeout(5_000) {
+                val (left, right) = accountTestTransports()
+                val handshake = async { authenticateDeviceConnectAccountChannel(left, ByteArray(32) { 1 }, false) }
+                right.inbox.receive()
+                handshake.cancel()
+                handshake.join()
+                left.closed.await()
+            }
+        }
+
+    @Test
+    fun accountDiscoverySeparatesAccountsEpochsAndEphemeralAliases() {
+        if (!deviceConnectCryptoAvailable) return
+        val key = ByteArray(32) { 1 }
+        assertNotEquals(deviceConnectAccountDiscoveryTag(key, 1), deviceConnectAccountDiscoveryTag(key, 2))
+        assertNotEquals(deviceConnectAccountDiscoveryTag(key, 1), deviceConnectAccountDiscoveryTag(ByteArray(32) { 2 }, 1))
+        assertEquals(deviceConnectAccountDiscoveryTag(key, 1), deviceConnectAccountDiscoveryTag(key.copyOf(), 1))
+        val aliases = List(32) { deviceConnectAccountAlias() }
+        assertTrue(aliases.all(::isValidDeviceId))
+        assertEquals(aliases.size, aliases.toSet().size)
+        assertFailsWith<IllegalArgumentException> { deviceConnectAccountDiscoveryTag(ByteArray(1), 1) }
+    }
+
+    private suspend fun authenticateAccountTestPair(
+        left: AccountTestTransport,
+        right: AccountTestTransport,
+    ): Pair<DeviceChannel, DeviceChannel> =
+        coroutineScope {
+            val key = ByteArray(32) { 1 }
+            val initiator = async { authenticateDeviceConnectAccountChannel(left, key, false) }
+            val responder = async { authenticateDeviceConnectAccountChannel(right, key, true) }
+            initiator.await() to responder.await()
+        }
+
+    private fun accountTestTransports(): Pair<AccountTestTransport, AccountTestTransport> {
+        val left = AccountTestTransport()
+        val right = AccountTestTransport()
+        left.peer = right
+        right.peer = left
+        return left to right
+    }
+
+    private class AccountTestTransport : DeviceChannel {
+        val inbox = Channel<String>(8)
+        val sent = Channel<String>(8)
+        val closed = CompletableDeferred<Unit>()
+        lateinit var peer: AccountTestTransport
+        var transform: (String) -> String = { it }
+        override val remoteHost: String? = null
+        override val incoming: Flow<String> = inbox.receiveAsFlow()
+
+        override suspend fun send(text: String) {
+            sent.send(text)
+            peer.inbox.send(transform(text))
+        }
+
+        override suspend fun close() {
+            closed.complete(Unit)
+            inbox.close()
+            peer.inbox.close()
+        }
     }
 
     @Test
@@ -737,6 +1005,24 @@ class DeviceConnectCryptoTest {
         )
         assertEquals("", deviceConnectNameFromTxtRecord(emptyMap<String, String>()::get))
         assertEquals(DeviceConnectDeviceType.UNKNOWN, deviceConnectTypeFromTxtRecord(emptyMap<String, String>()::get))
+    }
+
+    @Test
+    fun accountDiscoveryTxtOmitsDisplayMetadataAndPersistentIdentity() {
+        val records =
+            deviceConnectDiscoveryTxtRecords(
+                "ephemeral-alias",
+                "Private device name",
+                DeviceConnectDeviceType.ANDROID_PHONE,
+                accountTag = "opaque-account-tag",
+            )
+
+        assertEquals(
+            mapOf("deviceId" to "ephemeral-alias", "accountTag" to "opaque-account-tag"),
+            records,
+        )
+        assertEquals("", deviceConnectNameFromTxtRecord(records::get))
+        assertEquals(DeviceConnectDeviceType.UNKNOWN, deviceConnectTypeFromTxtRecord(records::get))
     }
 
     @Test

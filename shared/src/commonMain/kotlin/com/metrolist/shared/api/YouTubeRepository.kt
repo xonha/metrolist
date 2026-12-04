@@ -358,6 +358,54 @@ class YouTubeRepository(
 
     var lastAccountInfo: AccountInfo? = null
 
+    internal fun deviceConnectAccountSession(): InnerTube.SessionSnapshot = innerTube.sessionSnapshot()
+
+    /** Returns (playlist ID, title) for library playlists whose title is one of [titles]. */
+    internal suspend fun deviceConnectAccountPlaylists(
+        session: InnerTube.SessionSnapshot,
+        titles: Set<String>,
+    ): List<Pair<String, String>> {
+        check(innerTube.hasSapCookieAuth(session)) { "YouTube Music sign-in is required" }
+        val result =
+            getAllBrowseItems(
+                "FEmusic_liked_playlists",
+                requestSession = session,
+                includeRecommendations = false,
+            )
+        check(result.complete) { "Account playlist library is incomplete" }
+        requireCurrentSession(session)
+        return result.items
+            .filterIsInstance<PlaylistItem>()
+            .filter { it.title in titles }
+            .map { it.id.removePrefix("VL") to it.title }
+            .distinctBy { it.first }
+    }
+
+    internal suspend fun <T> withDeviceConnectAccountSession(
+        session: InnerTube.SessionSnapshot,
+        block: suspend (InnerTube) -> T,
+    ): T {
+        requireCurrentSession(session)
+        check(innerTube.hasSapCookieAuth(session)) { "YouTube Music sign-in is required" }
+        val requestTube = innerTube.createIsolatedSession(true)
+        requestTube.replaceSession(
+            session.cookie,
+            session.visitorData,
+            session.dataSyncId,
+            session.authUser,
+            session.useLoginForBrowse,
+            delegatedSessionId = session.delegatedSessionId,
+        )
+        try {
+            requireCurrentSession(session)
+            return block(requestTube).also { requireCurrentSession(session) }
+        } finally {
+            requestTube.close()
+        }
+    }
+
+    internal suspend fun runDeviceConnectAccountEdit(block: suspend () -> Unit) = playlistEdits.runQueuedPlaylistEdit(block)
+
     fun setCookie(cookie: String?) {
         innerTube.cookie = cookie
     }

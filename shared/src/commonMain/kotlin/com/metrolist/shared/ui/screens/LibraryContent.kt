@@ -87,6 +87,7 @@ import com.metrolist.shared.constants.GridScreenPadding
 import com.metrolist.shared.constants.GridTileSpacing
 import com.metrolist.shared.constants.currentGridCells
 import com.metrolist.shared.constants.gridTileColumns
+import com.metrolist.shared.deviceconnect.deviceConnectAccountPlaylistId
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.display_density
 import com.metrolist.shared.generated.resources.filter_downloaded
@@ -282,15 +283,26 @@ fun LibraryContent(
     val useDesktopUi = LocalUseDesktopUi.current
     val pinchColumns = if (useGridItemSize && !useDesktopUi) Settings.shared.libraryPinchColumns else 0
     val contentFilterVersion by BlockedContent.version.collectAsStateWithLifecycle()
+    // The Device Connect account-link playlist can be hidden like the other automatic playlists.
+    val hiddenAccountPlaylistId =
+        Settings.shared.deviceConnectAccountPlaylistId().takeUnless { Settings.shared.showDeviceConnectPlaylist }
+    val visibleItems =
+        remember(items, hiddenAccountPlaylistId) {
+            if (hiddenAccountPlaylistId == null) {
+                items
+            } else {
+                items.filterNot { (it as? PlaylistItem)?.id?.removePrefix("VL") == hiddenAccountPlaylistId }
+            }
+        }
     val effectiveFilter = selectedFilter.takeUnless { it == LibraryFilter.PODCASTS && Settings.shared.hidePodcasts }
     val effectiveSortType = sortType.takeIf { it.isAvailableFor(effectiveFilter) } ?: LibrarySortType.RECENTLY_ADDED
-    val contentItems = albumItems?.takeIf { effectiveFilter == LibraryFilter.ALBUMS } ?: items
+    val contentItems = albumItems?.takeIf { effectiveFilter == LibraryFilter.ALBUMS } ?: visibleItems
     val showsLikedAlbums = effectiveFilter == LibraryFilter.ALBUMS && Settings.shared.albumFilter == AlbumFilter.LIKED
     val orderableItems =
-        remember(items, contentItems, effectiveSortType) {
+        remember(visibleItems, contentItems, effectiveSortType) {
             if (effectiveSortType == LibrarySortType.MANUAL) {
                 // Keep every library key available so moving an album preserves the other items' saved positions.
-                (items + contentItems)
+                (visibleItems + contentItems)
                     .distinctBy { HiddenLibraryItem.from(it).key }
                     .filterNot { it is EpisodeItem || (it is SongItem && it.isPodcast) }
             } else {
@@ -344,7 +356,7 @@ fun LibraryContent(
         }
     val cachedItems = remember(presentation, presentationInput) { presentation.cached(presentationInput) }
     val preparedItems by produceState(cachedItems, presentation, presentationInput, rootActive, isLoading) {
-        if (!rootActive || (isLoading && items.isEmpty())) return@produceState
+        if (!rootActive || (isLoading && visibleItems.isEmpty())) return@produceState
 
         value = presentation.prepare(presentationInput)
     }
